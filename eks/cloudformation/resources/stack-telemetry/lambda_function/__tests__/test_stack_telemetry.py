@@ -49,7 +49,6 @@ def stack_statuses(monkeypatch):
     ]
     monkeypatch.setattr(lf.cfn, "describe_stacks", lambda StackName: {
         "Stacks": [{"StackStatus": STATUSES.get(StackName, "CREATE_COMPLETE"), "Parameters": params}]})
-    monkeypatch.setenv("TELEMETRY_STACK_PARAMETERS", "NodeProvisioningMode,CreateEKSClusterStack,EnableHPInferenceFeature")
     monkeypatch.setenv("TELEMETRY_ROOT_STACK_KEY", "MAIN_STACK")
     monkeypatch.setenv("TELEMETRY_STACK_KEYS", "EKSClusterStack=MAIN_STACK_EKS_CLUSTER,HelmChartStack=MAIN_STACK_HELM_CHART,"
                        "SageMakerIAMRoleStack=MAIN_STACK_SAGEMAKER_IAM_ROLE,VPCStack=MAIN_STACK_VPC")
@@ -161,7 +160,6 @@ class TestRootCause:
             "failed_resource": "FileSystemSecurityGroup",
             "failed_resource_type": "AWS::EC2::SecurityGroup",
             "failure_category": "NotFound",
-            "failure_reason": "The vpc ID 'vpc-1' does not exist",
         }
 
     def test_ignores_the_main_stack_own_failure_event(self):
@@ -198,9 +196,6 @@ class TestHandler:
         assert data["status"] == "success" and data["stack_name"] == "customer-stack-name"
         assert data["on_success_latency"] > 0 and data["on_failure_latency"] is None
         assert [s["step"] for s in data["steps"]] == ["VPCStack"]
-        assert data["stack_parameters"] == {
-            "NodeProvisioningMode": "Continuous", "CreateEKSClusterStack": "true", "EnableHPInferenceFeature": "true",
-        }
 
     def test_rollback_sends_one_message_per_failed_step_then_stack_failed(self, sent, monkeypatch, stack_statuses):
         stack_statuses[ROOT_ID] = "ROLLBACK_IN_PROGRESS"
@@ -223,7 +218,6 @@ class TestHandler:
         assert root["status"] == "failure" and root["on_failure_latency"] == 103.0
         assert root["failed_step"] == "HelmChartStack" and root["account_id"] == "111122223333"
         assert root["stack_status"] == "ROLLBACK_IN_PROGRESS" and root["root_stack_status"] == "ROLLBACK_IN_PROGRESS"
-        assert root["stack_parameters"]["NodeProvisioningMode"] == "Continuous"
         assert "secret-cluster-name" not in json.dumps(sent)
         assert helm["root_stack_status"] == "ROLLBACK_IN_PROGRESS"
 
@@ -306,9 +300,9 @@ class TestHandler:
         args, kwargs = lf.respond.call_args
         assert kwargs.get("status", "SUCCESS") == "SUCCESS"
 
-    def test_sends_the_deepest_nested_reason_but_never_physical_ids_or_arns(self, sent, monkeypatch, stack_statuses):
-        # The deepest nested failure's full reason IS sent (failure_reason) so nested change-set
-        # failures are diagnosable; physical resource IDs and stack ARNs are still never sent.
+    def test_never_sends_status_reason_text_physical_ids_or_arns(self, sent, monkeypatch, stack_statuses):
+        # A failure is reported as a category, a step and a logical resource name. The status reason
+        # itself is free text from CloudFormation, so it is not sent at all.
         stack_statuses[ROOT_ID] = "ROLLBACK_IN_PROGRESS"
         nid = nested_arn("FsxFilesystemStack")
         reason = "The change set creation failed: invalid subnet configuration"
@@ -318,10 +312,11 @@ class TestHandler:
             {nid: [ev("Fs", "CREATE_FAILED", rtype="AWS::FSx::FileSystem", reason=reason, phys="fs-0123secret")]},
         ))
         lf.lambda_handler(cfn_event("Start", "Delete"), mock.Mock())
-        reasons = [d["failure_reason"] for _, d in sent if "failure_reason" in d]
-        assert reasons and all(r == reason for r in reasons)
+        assert sent and all("failure_reason" not in d for _, d in sent)
+        # The category derived from the reason still is, because it is a fixed set of values.
+        assert any(d.get("failure_category") for _, d in sent)
         body = json.dumps(sent)
-        for leaked in ("fs-0123secret", "arn:aws"):
+        for leaked in ("fs-0123secret", "arn:aws", reason, "Embedded stack failed"):
             assert leaked not in body
 
 
@@ -371,10 +366,7 @@ class TestSender:
             if isinstance(o, dict):
                 for k, v in o.items():
                     yield k
-                    # stack_parameters is keyed by the template's original (PascalCase) parameter
-                    # names on purpose, so its keys are not expected to be snake_case.
-                    if k != "stack_parameters":
-                        yield from keys(v)
+                    yield from keys(v)
             elif isinstance(o, list):
                 for v in o:
                     yield from keys(v)
@@ -435,25 +427,6 @@ class TestDeploymentId:
         monkeypatch.setenv("TELEMETRY_DEPLOYMENT_ID", "")
         lf.lambda_handler(cfn_event("Start", "Create"), mock.Mock())
         assert sent[0][1]["deployment_id"] is None
-
-
-class TestStackParameters:
-    def test_only_listed_parameters_are_sent_with_their_original_names(self):
-        # Parameter names and values are sent as-is (not snake_cased); free-text params are never listed.
-        assert lf.stack_parameters(ROOT_ID) == {
-            "NodeProvisioningMode": "Continuous", "CreateEKSClusterStack": "true", "EnableHPInferenceFeature": "true",
-        }
-
-    def test_none_when_no_list_or_unreadable(self, monkeypatch):
-        monkeypatch.setenv("TELEMETRY_STACK_PARAMETERS", "")
-        assert lf.stack_parameters(ROOT_ID) is None
-        monkeypatch.setenv("TELEMETRY_STACK_PARAMETERS", "Stage")
-
-        def denied(StackName):
-            raise RuntimeError("AccessDenied")
-
-        monkeypatch.setattr(lf.cfn, "describe_stacks", denied)
-        assert lf.stack_parameters(ROOT_ID) is None
 
 
 class TestPost:

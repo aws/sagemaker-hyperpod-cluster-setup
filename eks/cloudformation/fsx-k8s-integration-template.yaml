@@ -58,6 +58,18 @@ Parameters:
     Type: String
     Default: PERSISTENT_2
     Description: Deployment type for the FSx file system
+  InstallFsxCsiDriver:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Install the aws-fsx-csi-driver EKS add-on. Set to false if the cluster already has it.
+Conditions:
+  InstallFsxCsiDriverCondition:
+    Fn::Equals:
+      - Ref: InstallFsxCsiDriver
+      - 'true'
 Resources:
   FsxCustomResourceRole:
     Type: AWS::IAM::Role
@@ -81,6 +93,11 @@ Resources:
                   - eks:TagResource
                 Resource:
                   Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EKSClusterName}
+              - Effect: Allow
+                Action:
+                  - eks:DescribeAddon
+                Resource:
+                  Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:addon/${EKSClusterName}/aws-fsx-csi-driver/*
           PolicyName:
             Fn::Sub: ${ResourceNamePrefix}-EKSAccess
         - PolicyDocument:
@@ -128,6 +145,7 @@ Resources:
                 Action:
                   - ec2:DescribeSubnets
                   - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSecurityGroups
                 Resource: '*'
           PolicyName:
             Fn::Sub: ${ResourceNamePrefix}-EC2Access
@@ -209,6 +227,8 @@ Resources:
             Ref: DeploymentType
           FSX_FILE_SYSTEM_ID:
             Ref: FsxFileSystemId
+          INSTALL_FSX_CSI_DRIVER:
+            Ref: InstallFsxCsiDriver
           PATH: /opt/python/bin:/var/lang/bin:/usr/local/bin:/usr/bin/:/bin
           GIT_EXEC_PATH: /opt/python/libexec/git-core
           KUBECONFIG: /tmp/.kube/config
@@ -249,6 +269,7 @@ Resources:
       - FsxCustomResourceStep1
     Metadata:
       aws:cdk:path: FsxK8sIntegrationCfnTemplate/FSxCsiAddon
+    Condition: InstallFsxCsiDriverCondition
   FsxCustomResourceStep2:
     Type: AWS::CloudFormation::CustomResource
     Properties:
@@ -256,8 +277,17 @@ Resources:
         Fn::GetAtt:
           - FsxCustomResourceFunction
           - Arn
+      FsxCsiAddonArn:
+        Fn::If:
+          - InstallFsxCsiDriverCondition
+          - Fn::GetAtt:
+              - FSxCsiAddon
+              - Arn
+          - ''
+      FsxFileSystemId:
+        Ref: FsxFileSystemId
     DependsOn:
-      - FSxCsiAddon
+      - FsxCustomResourceStep1
     Metadata:
       aws:cdk:path: FsxK8sIntegrationCfnTemplate/FsxCustomResourceStep2
 Outputs:

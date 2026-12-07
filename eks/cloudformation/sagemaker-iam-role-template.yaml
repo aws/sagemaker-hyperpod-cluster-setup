@@ -288,6 +288,10 @@ Resources:
                   - Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EKSClusterName}
               - Effect: Allow
                 Action:
+                  - sagemaker:AttachClusterNodeNetworkInterface
+                Resource: '*'
+              - Effect: Allow
+                Action:
                   - ec2:CreateTags
                 Resource: arn:aws:ec2:*:*:network-interface/*
               - Effect: Allow

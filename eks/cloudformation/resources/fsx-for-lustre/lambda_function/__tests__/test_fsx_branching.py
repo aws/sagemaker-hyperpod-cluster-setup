@@ -1,7 +1,7 @@
 import unittest
 import os
 import sys
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, MagicMock
 
 sys.modules['cfnresponse'] = Mock()
 
@@ -124,10 +124,30 @@ class TestOnDeleteBranching(unittest.TestCase):
 
     def test_nonempty_fsx_id_deletes_pv(self, _wk, mock_run):
         from lambda_function import on_delete
+        # Per-object ownership: the PV is deleted only when fsx-pv's handle is this stack's file system.
+        def side_effect(cmd, **kwargs):
+            if cmd[:2] == ['kubectl', 'get'] and cmd[2] == 'pv':
+                return MagicMock(returncode=0, stdout='fs-789', stderr='')
+            if cmd[:2] == ['kubectl', 'get']:
+                return MagicMock(returncode=1, stdout='',
+                                 stderr=f'Error from server (NotFound): {cmd[2]} "x" not found')
+            return MagicMock(returncode=0, stdout='', stderr='')
+        mock_run.side_effect = side_effect
         env = {'CLUSTER_NAME': 'c', 'AWS_REGION': 'us-west-2', 'FSX_FILE_SYSTEM_ID': 'fs-789'}
         with patch.dict(os.environ, env, clear=True):
             on_delete(self._EVENT)
         self.assertTrue(_has_pv_delete_call(mock_run))
+
+    def test_nonempty_fsx_id_fails_closed_when_unreachable(self, _wk, mock_run):
+        from lambda_function import on_delete, DeleteMustFail
+        # r3p15: an unreachable API server (not a clean NotFound) must fail the delete, not skip cleanup.
+        mock_run.return_value = MagicMock(returncode=1, stdout='',
+                                          stderr='Unable to connect to the server: dial tcp: i/o timeout')
+        env = {'CLUSTER_NAME': 'c', 'AWS_REGION': 'us-west-2', 'FSX_FILE_SYSTEM_ID': 'fs-789'}
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(DeleteMustFail):
+                on_delete(self._EVENT)
+        self.assertFalse(_has_pv_delete_call(mock_run))
 
     def test_empty_fsx_id_skips_pv_deletion(self, _wk, mock_run):
         from lambda_function import on_delete

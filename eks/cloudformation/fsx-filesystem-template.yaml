@@ -50,11 +50,20 @@ Parameters:
     Type: String
     Default: ''
     Description: Existing FSx for Lustre file system
+  HyperPodClusterName:
+    Type: String
+    Default: ''
+    Description: Name of the SageMaker HyperPod cluster the file system is created for. Written as a tag.
 Conditions:
   UseFsxFileSystemIdCondition:
     Fn::Not:
       - Fn::Equals:
           - Ref: FsxFileSystemId
+          - ''
+  HasHyperPodClusterNameCondition:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: HyperPodClusterName
           - ''
   FsxSubnetIdIsEmptyCondition:
     Fn::Equals:
@@ -228,7 +237,7 @@ Resources:
         Ref: FsxAvailabilityZoneId
       PrivateSubnetIds:
         Ref: PrivateSubnetIds
-      Timestamp: '1795041138455'
+      Timestamp: '1796165269381'
     Metadata:
       aws:cdk:path: FsxFilesystemCfnTemplate/FsxHelperResource
   FSxLustreFileSystem:
@@ -276,6 +285,12 @@ Resources:
         - Key: Name
           Value:
             Fn::Sub: ${ResourceNamePrefix}-fsx-lustre
+        - Fn::If:
+            - HasHyperPodClusterNameCondition
+            - Key: aws-sagemaker-hyperpod-cluster-name
+              Value:
+                Ref: HyperPodClusterName
+            - Ref: AWS::NoValue
     Metadata:
       aws:cdk:path: FsxFilesystemCfnTemplate/FSxLustreFileSystem
     Condition: CreateNewFsxCondition

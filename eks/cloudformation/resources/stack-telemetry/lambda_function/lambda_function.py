@@ -14,8 +14,8 @@ Account, Type, Data; same contract as SpecEngSolutionTelemetry). Every Data key 
 orchestrator, region, root_stack_key, stack_key, account_id, stack_name, stack_status, root_stack_status, step,
 type (CloudFormation resource type), status, on_success_latency, on_failure_latency (seconds; null
 when not applicable), deployment_id (TelemetryDeploymentId, passed through; null when empty); failure messages add failed_step, failed_resource, failed_resource_type and
-failure_category; StackCompleted / StackFailed add stack_parameters (fixed-choice parameters only, keyed by
-their original parameter names). Physical resource IDs other than stack names are never sent.
+failure_category. Every value is a key, a status, a category or a duration: physical resource IDs
+other than stack names, parameter values and status reason text are never sent.
 
 Telemetry must never fail the stack: every path responds SUCCESS to CloudFormation.
 """
@@ -271,9 +271,6 @@ def root_cause(root_events, nested):
         cause["failed_resource"] = inner["LogicalResourceId"]
         cause["failed_resource_type"] = inner["ResourceType"]
         cause["failure_category"] = categorize(inner.get("ResourceStatusReason"))
-        # For a nested failure, send the deepest resource's full reason as well as the category: it is
-        # the only signal that distinguishes nested change-set failures that otherwise read as "Other".
-        cause["failure_reason"] = inner.get("ResourceStatusReason")
     return cause
 
 
@@ -330,23 +327,6 @@ def fields(root_id, stack_id, status, resource_type=NESTED, step=None, success=N
     }
 
 
-def stack_parameters(root_id):
-    """
-    Values of the fixed-choice parameters the template lists in TELEMETRY_STACK_PARAMETERS (those with
-    AllowedValues), keyed by their original parameter names. Free-text parameters are never listed.
-    None if unreadable.
-    """
-    allowed = {n for n in os.environ.get("TELEMETRY_STACK_PARAMETERS", "").split(",") if n}
-    if not allowed:
-        return None
-    try:
-        params = cfn.describe_stacks(StackName=root_id)["Stacks"][0].get("Parameters", [])
-    except Exception as err:
-        print("could not read stack parameters:", type(err).__name__)
-        return None
-    return {p["ParameterKey"]: p.get("ParameterValue") for p in params if p["ParameterKey"] in allowed}
-
-
 def first(events, logical, statuses):
     return next((e for e in events if e["LogicalResourceId"] == logical and e["ResourceStatus"] in statuses), None)
 
@@ -379,14 +359,11 @@ def stack_failed(root_id):
                 data["failure_category"] = categorize((inner or e).get("ResourceStatusReason"))
                 if inner:
                     data["failed_resource"] = inner["LogicalResourceId"]
-                    # Full reason for the deepest nested failure (see root_cause): catches nested
-                    # change-set failures the parent only reports as a generic "failed to create".
-                    data["failure_reason"] = inner.get("ResourceStatusReason")
             send("SubStackFailed", data)
     started = first(root, root_name, ("CREATE_IN_PROGRESS",))
     rolled_back = first(root, root_name, ("ROLLBACK_IN_PROGRESS",))
     send("StackFailed", {**fields(root_id, root_id, "failure", failure=seconds(started, rolled_back)),
-                         **root_cause(root, nested), "stack_parameters": stack_parameters(root_id), "steps": step_timeline(root)})
+                         **root_cause(root, nested), "steps": step_timeline(root)})
 
 
 def stack_completed(root_id):
@@ -394,7 +371,7 @@ def stack_completed(root_id):
     started = first(root, name_of(root_id), ("CREATE_IN_PROGRESS",))
     now = {"Timestamp": datetime.now(timezone.utc)}
     send("StackCompleted", {**fields(root_id, root_id, "success", success=seconds(started, now)),
-                            "stack_parameters": stack_parameters(root_id), "steps": step_timeline(root)})
+                            "steps": step_timeline(root)})
 
 
 # ---------------------------------------------------------------- CloudFormation

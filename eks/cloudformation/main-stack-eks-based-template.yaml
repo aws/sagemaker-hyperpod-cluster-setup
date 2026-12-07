@@ -2309,6 +2309,8 @@ Resources:
       Parameters:
         ResourceNamePrefix:
           Ref: ResourceNamePrefix
+        HyperPodClusterName:
+          Ref: HyperPodClusterName
         PrivateSubnetIds:
           Fn::If:
             - CreatePrivateSubnetStackCondition
@@ -3089,8 +3091,6 @@ Resources:
           TELEMETRY_ENDPOINT:
             Ref: TelemetryEndpoint
           ORCHESTRATOR: EKS
-          TELEMETRY_STACK_PARAMETERS: >-
-            Stage,EnableHPInferenceFeature,EnableHPInferenceAddonFeature,EnableObservabilityFeature,EnableHPTrainingOperatorFeature,HasGatedAccess,EnableInferenceGateway,EnableDynamo,NodeRecovery,NodeProvisioningMode,AutoScalerType,FairShare,IdleResourceSharing,DataCompressionType,EfaEnabled,MetricsDestination,HostProfiling,TrainingMetricLevel,TaskGovernanceMetricLevel,ClusterMetricLevel,NodeMetricLevel,AcceleratedComputeMetricLevel,ScalingMetricLevel,NetworkMetricLevel,RayMetricLevel,Logging,CreateHyperPodObservabilityRole,CreateGrafanaRole,CreatePrometheusWorkspace,CreateGrafanaWorkspace,CreateVPCStack,CreateSecurityGroupStack,CreateEKSClusterStack,CreateS3BucketStack,CreateS3EndpointStack,CreateLifeCycleScriptStack,CreateSageMakerIAMRoleStack,CreateHelmChartStack,CreateHyperPodClusterStack,CreateTaskGovernanceClusterPolicyStack,CreateFsxStack
           TELEMETRY_DEPLOYMENT_ID:
             Ref: TelemetryDeploymentId
           TELEMETRY_ROOT_STACK_KEY: MAIN_STACK

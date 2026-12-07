@@ -2218,8 +2218,6 @@ Resources:
           TELEMETRY_ENDPOINT:
             Ref: TelemetryEndpoint
           ORCHESTRATOR: Slurm
-          TELEMETRY_STACK_PARAMETERS: >-
-            Stage,NodeRecovery,NodeProvisioningMode,SlurmConfigStrategy,CreateAccountingDatabase,EnableSourceS3UriOnly,DataCompressionType,EfaEnabled,CreateVPCStack,CreateLifeCycleScriptStack,CreateS3BucketStack,CreateSecurityGroupStack,CreateSageMakerIAMRoleStack,CreateFsxStack,CreateOpenZfsStack,CreateHyperPodClusterStack,EnableObservabilityFeature,CreatePrometheusWorkspace,CreateGrafanaWorkspace,CreateGrafanaRole,NodeMetricLevel,AcceleratedComputeMetricLevel,NetworkMetricLevel,ClusterMetricLevel,NcclMetricLevel,JobMetricLevel,MetricsDestination
           TELEMETRY_DEPLOYMENT_ID:
             Ref: TelemetryDeploymentId
           TELEMETRY_ROOT_STACK_KEY: SLURM_MAIN_STACK

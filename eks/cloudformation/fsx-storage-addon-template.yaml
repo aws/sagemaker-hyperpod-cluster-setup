@@ -1,0 +1,467 @@
+Description: FSx for Lustre storage add-on for an existing SageMaker HyperPod EKS cluster
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: General Settings
+        Parameters:
+          - ResourceNamePrefix
+          - Stage
+          - CustomBucketName
+      - Label:
+          default: Cluster
+        Parameters:
+          - EKSClusterName
+          - HyperPodClusterName
+      - Label:
+          default: Networking
+        Parameters:
+          - PrivateSubnetIds
+          - FsxSubnetId
+          - FsxAvailabilityZoneId
+          - SecurityGroupIds
+      - Label:
+          default: FSx for Lustre
+        Parameters:
+          - FsxFileSystemId
+          - StorageCapacity
+          - PerUnitStorageThroughput
+          - DataCompressionType
+          - FileSystemTypeVersion
+          - DeploymentType
+          - EfaEnabled
+      - Label:
+          default: Kubernetes
+        Parameters:
+          - InstallFsxCsiDriver
+      - Label:
+          default: Usage metrics
+        Parameters:
+          - SendUsageData
+          - TelemetryEndpoint
+          - TelemetryDeploymentId
+    ParameterLabels:
+      ResourceNamePrefix:
+        default: Resource Name Prefix
+      Stage:
+        default: Deployment Stage
+      CustomBucketName:
+        default: Custom S3 Bucket Name
+      EKSClusterName:
+        default: EKS Cluster Name
+      HyperPodClusterName:
+        default: HyperPod Cluster Name
+      FsxFileSystemId:
+        default: Existing FSx File System ID
+      InstallFsxCsiDriver:
+        default: Install FSx CSI Driver
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - gamma
+      - prod
+    Description: Deployment stage (gamma, prod)
+  CustomBucketName:
+    Type: String
+    Default: ''
+    Description: Custom S3 bucket name for templates. Leave empty to use the default bucket.
+  ResourceNamePrefix:
+    Type: String
+    Default: ''
+    Description: >-
+      Prefix for the Lambda function, layer and IAM policies this template creates, and for the Name tag of a new file
+      system. Leave empty to derive a per-stack prefix from the stack ID (names) and the HyperPod cluster name (tags),
+      so storage can be added to several clusters in one account and region. If set, it must be unique per stack and
+      differ from the cluster setup stack prefix.
+    MaxLength: 53
+  EKSClusterName:
+    Type: String
+    Description: Name of the EKS cluster the HyperPod cluster is orchestrated by.
+  HyperPodClusterName:
+    Type: String
+    Description: Name of the SageMaker HyperPod cluster. Written as a tag on a newly created file system.
+  PrivateSubnetIds:
+    Type: String
+    Description: Comma-separated private subnet IDs of the HyperPod cluster.
+  FsxSubnetId:
+    Type: String
+    Default: ''
+    Description: >-
+      Subnet for a new file system. Leave empty to pick a private subnet in FsxAvailabilityZoneId, or the first private
+      subnet when both are empty.
+  FsxAvailabilityZoneId:
+    Type: String
+    Default: ''
+    Description: Availability Zone ID used to choose a subnet for a new file system when FsxSubnetId is empty.
+  SecurityGroupIds:
+    Type: String
+    Description: >-
+      Security group of the HyperPod cluster nodes. Must allow inbound TCP 988 and 1018-1023 from itself for Lustre
+      traffic.
+  FsxFileSystemId:
+    Type: String
+    Default: ''
+    Description: Existing FSx for Lustre file system to attach. Leave empty to create a new one.
+  StorageCapacity:
+    Type: Number
+    Default: 1200
+    Description: Storage capacity of a new file system in GiB. Grow it later from the FSx console.
+  PerUnitStorageThroughput:
+    Type: Number
+    Default: 250
+    Description: Per unit storage throughput of a new file system (MB/s/TiB).
+  DataCompressionType:
+    Type: String
+    Default: NONE
+    AllowedValues:
+      - NONE
+      - LZ4
+    Description: Data compression type of a new file system.
+  FileSystemTypeVersion:
+    Type: String
+    Default: '2.15'
+    Description: Lustre version of a new file system.
+  DeploymentType:
+    Type: String
+    Default: PERSISTENT_2
+    Description: Deployment type of a new file system.
+  EfaEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Whether to enable EFA for a new file system.
+  InstallFsxCsiDriver:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Install the aws-fsx-csi-driver EKS add-on. Set to false if the cluster already has it.
+  SendUsageData:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Send cluster-setup outcome metrics: account ID, stack names, step statuses and timings, a failure category, and
+      the failing resource reason on a nested failure.
+  TelemetryEndpoint:
+    Type: String
+    Default: ''
+    Description: Endpoint that receives the metrics. Empty uses the AWS Solutions metrics endpoint.
+  TelemetryDeploymentId:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional label sent unchanged as deployment_id in every metrics message, to tell deployments apart (e.g. a test
+      run ID). Do not put sensitive data here.
+    MaxLength: 128
+Conditions:
+  CustomBucketCondition:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: CustomBucketName
+          - ''
+  HasResourceNamePrefixCondition:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: ResourceNamePrefix
+          - ''
+  HasFsxPlacementCondition:
+    Fn::Or:
+      - Fn::Not:
+          - Fn::Equals:
+              - Ref: FsxSubnetId
+              - ''
+      - Fn::Not:
+          - Fn::Equals:
+              - Ref: FsxAvailabilityZoneId
+              - ''
+Rules:
+  FsxStorageCapacityIsMinimum:
+    RuleCondition:
+      Fn::And:
+        - Fn::Equals:
+            - Ref: FsxFileSystemId
+            - ''
+        - Fn::Not:
+            - Fn::Equals:
+                - Ref: EfaEnabled
+                - 'true'
+    Assertions:
+      - Assert:
+          Fn::Equals:
+            - Ref: StorageCapacity
+            - '1200'
+        AssertDescription: >-
+          StorageCapacity must be 1200 when HyperPod creates the file system. Increase the capacity from the Amazon FSx
+          console after creation, or set FsxFileSystemId to attach an existing file system.
+  FsxEfaStorageCapacityIsMinimum:
+    RuleCondition:
+      Fn::And:
+        - Fn::Equals:
+            - Ref: FsxFileSystemId
+            - ''
+        - Fn::Equals:
+            - Ref: EfaEnabled
+            - 'true'
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals:
+                    - Ref: PerUnitStorageThroughput
+                    - '125'
+                - Fn::Equals:
+                    - Ref: StorageCapacity
+                    - '38400'
+            - Fn::And:
+                - Fn::Equals:
+                    - Ref: PerUnitStorageThroughput
+                    - '250'
+                - Fn::Equals:
+                    - Ref: StorageCapacity
+                    - '19200'
+            - Fn::And:
+                - Fn::Equals:
+                    - Ref: PerUnitStorageThroughput
+                    - '500'
+                - Fn::Equals:
+                    - Ref: StorageCapacity
+                    - '9600'
+            - Fn::And:
+                - Fn::Equals:
+                    - Ref: PerUnitStorageThroughput
+                    - '1000'
+                - Fn::Equals:
+                    - Ref: StorageCapacity
+                    - '4800'
+        AssertDescription: >-
+          With EFA, StorageCapacity must be the minimum for the throughput tier: 38400, 19200, 9600 or 4800 for
+          PerUnitStorageThroughput 125, 250, 500 or 1000. Increase the capacity from the Amazon FSx console after
+          creation, or set FsxFileSystemId to attach an existing file system.
+Resources:
+  FsxFilesystemStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL:
+        Fn::If:
+          - CustomBucketCondition
+          - Fn::Sub: https://${CustomBucketName}.s3.${AWS::Region}.amazonaws.com/templates/fsx-filesystem-template.yaml
+          - Fn::Sub: >-
+              https://aws-sagemaker-hyperpod-cluster-setup-${AWS::Region}-${Stage}.s3.${AWS::Region}.amazonaws.com/templates/fsx-filesystem-template.yaml
+      Parameters:
+        ResourceNamePrefix:
+          Fn::If:
+            - HasResourceNamePrefixCondition
+            - Ref: ResourceNamePrefix
+            - Fn::Sub: sagemaker-hyperpod-${HyperPodClusterName}
+        HyperPodClusterName:
+          Ref: HyperPodClusterName
+        PrivateSubnetIds:
+          Ref: PrivateSubnetIds
+        FsxSubnetId:
+          Fn::If:
+            - HasFsxPlacementCondition
+            - Ref: FsxSubnetId
+            - Fn::Select:
+                - 0
+                - Fn::Split:
+                    - ','
+                    - Ref: PrivateSubnetIds
+        FsxAvailabilityZoneId:
+          Ref: FsxAvailabilityZoneId
+        SecurityGroupIds:
+          Ref: SecurityGroupIds
+        FsxFileSystemId:
+          Ref: FsxFileSystemId
+        StorageCapacity:
+          Ref: StorageCapacity
+        PerUnitStorageThroughput:
+          Ref: PerUnitStorageThroughput
+        DataCompressionType:
+          Ref: DataCompressionType
+        FileSystemTypeVersion:
+          Ref: FileSystemTypeVersion
+        DeploymentType:
+          Ref: DeploymentType
+        EfaEnabled:
+          Ref: EfaEnabled
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxFilesystemStack
+  FsxK8sIntegrationStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL:
+        Fn::If:
+          - CustomBucketCondition
+          - Fn::Sub: https://${CustomBucketName}.s3.${AWS::Region}.amazonaws.com/templates/fsx-k8s-integration-template.yaml
+          - Fn::Sub: >-
+              https://aws-sagemaker-hyperpod-cluster-setup-${AWS::Region}-${Stage}.s3.${AWS::Region}.amazonaws.com/templates/fsx-k8s-integration-template.yaml
+      Parameters:
+        ResourceNamePrefix:
+          Fn::If:
+            - HasResourceNamePrefixCondition
+            - Ref: ResourceNamePrefix
+            - Fn::Join:
+                - ''
+                - - hp-storage-
+                  - Fn::Select:
+                      - 2
+                      - Fn::Split:
+                          - /
+                          - Ref: AWS::StackId
+        FsxFileSystemId:
+          Fn::GetAtt:
+            - FsxFilesystemStack
+            - Outputs.FsxFileSystemId
+        EKSClusterName:
+          Ref: EKSClusterName
+        CustomResourceS3Bucket:
+          Fn::If:
+            - CustomBucketCondition
+            - Ref: CustomBucketName
+            - Fn::Sub: aws-sagemaker-hyperpod-cluster-setup-${AWS::Region}-${Stage}
+        PrivateSubnetIds:
+          Ref: PrivateSubnetIds
+        FsxSubnetId:
+          Fn::If:
+            - HasFsxPlacementCondition
+            - Ref: FsxSubnetId
+            - Fn::Select:
+                - 0
+                - Fn::Split:
+                    - ','
+                    - Ref: PrivateSubnetIds
+        FsxAvailabilityZoneId:
+          Ref: FsxAvailabilityZoneId
+        SecurityGroupIds:
+          Ref: SecurityGroupIds
+        PerUnitStorageThroughput:
+          Ref: PerUnitStorageThroughput
+        DataCompressionType:
+          Ref: DataCompressionType
+        FileSystemTypeVersion:
+          Ref: FileSystemTypeVersion
+        StorageCapacity:
+          Ref: StorageCapacity
+        DeploymentType:
+          Ref: DeploymentType
+        InstallFsxCsiDriver:
+          Ref: InstallFsxCsiDriver
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxK8sIntegrationStack
+  StackTelemetryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ReadThisStackEvents
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                Resource:
+                  - Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*
+                  - Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}-*/*
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetryRole
+  StackTelemetryFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: lambda_function.lambda_handler
+      Timeout: 300
+      MemorySize: 256
+      Role:
+        Fn::GetAtt:
+          - StackTelemetryRole
+          - Arn
+      Code:
+        S3Bucket:
+          Fn::If:
+            - CustomBucketCondition
+            - Ref: CustomBucketName
+            - Fn::Sub: aws-sagemaker-hyperpod-cluster-setup-${AWS::Region}-${Stage}
+        S3Key:
+          Fn::Sub: resources/artifacts/stack-telemetry-lambda-function.zip
+      Environment:
+        Variables:
+          TELEMETRY_SOLUTION_ID: SO0380
+          TELEMETRY_SOLUTION_VERSION: latest
+          TELEMETRY_UUID:
+            Fn::Select:
+              - 2
+              - Fn::Split:
+                  - /
+                  - Ref: AWS::StackId
+          TELEMETRY_ACCOUNT_ID:
+            Ref: AWS::AccountId
+          TELEMETRY_ENDPOINT:
+            Ref: TelemetryEndpoint
+          ORCHESTRATOR: EKS
+          TELEMETRY_DEPLOYMENT_ID:
+            Ref: TelemetryDeploymentId
+          TELEMETRY_ROOT_STACK_KEY: FSX_STORAGE_ADDON
+          TELEMETRY_STACK_KEYS: >-
+            FsxFilesystemStack=FSX_STORAGE_ADDON_FSX_FILESYSTEM,FsxK8sIntegrationStack=FSX_STORAGE_ADDON_FSX_K8S_INTEGRATION
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetryFunction
+  StackTelemetry:
+    Type: Custom::StackTelemetry
+    Properties:
+      ServiceToken:
+        Fn::GetAtt:
+          - StackTelemetryFunction
+          - Arn
+      Phase: Start
+      Enabled:
+        Ref: SendUsageData
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetry
+  StackTelemetryEnd:
+    Type: Custom::StackTelemetry
+    Properties:
+      ServiceToken:
+        Fn::GetAtt:
+          - StackTelemetryFunction
+          - Arn
+      Phase: End
+      Enabled:
+        Ref: SendUsageData
+      WaitFor:
+        - Ref: FsxFilesystemStack
+        - Ref: FsxK8sIntegrationStack
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetryEnd
+Outputs:
+  OutputFsxFileSystemId:
+    Description: The FSx for Lustre file system attached to the cluster (created or user-provided).
+    Value:
+      Fn::GetAtt:
+        - FsxFilesystemStack
+        - Outputs.FsxFileSystemId
+  OutputHyperPodClusterName:
+    Description: The HyperPod cluster this storage stack belongs to.
+    Value:
+      Ref: HyperPodClusterName
