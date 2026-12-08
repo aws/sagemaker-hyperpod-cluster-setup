@@ -1,0 +1,36 @@
+{
+  "cpsCommit": "086fa079cf86c3d802781f7ca82133eac1072125",
+  "cpsDirty": false,
+  "onboardingVersion": 1,
+  "sourceSha256": "8d259eed20e0659cc2e38193aa588d2dfcb020cf571fa6ff3a4e341d1a2a610b",
+  "files": [
+    {
+      "path": "ap-northeast-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "ed911ecea98b54a581347ca4fc27d7e4d65c57289cef25150a56ab6d41abc3a0"
+    },
+    {
+      "path": "ap-southeast-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "1a87b9b10c905f9774389e3f34dfa31f784367406286adcd5c817dbc78b8c2f8"
+    },
+    {
+      "path": "eu-central-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "aaf899ba6546b1b10143286d384f60ebada55f74d837d03b74b57815c0cbe993"
+    },
+    {
+      "path": "eu-west-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "e7c0e3e4ce8fbc0cfed4cac31a5f3bb17aa8ff5f5fcbb485fc1d048fcbc8001e"
+    },
+    {
+      "path": "us-east-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "f1a21d0fb94e52688bb57ef04c649e42203dc2af144073786753dfa27c8729f3"
+    },
+    {
+      "path": "us-east-2/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "95d165ab08bb0c5ff73435a1004f4abd059ac8cb0137152e8e69b3a594ebf0a1"
+    },
+    {
+      "path": "us-west-2/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
+      "sha256": "5062d79042a727145de3d1d8d0f405a34a98405c531c759eda7eefec0a1943f4"
+    }
+  ]
+}

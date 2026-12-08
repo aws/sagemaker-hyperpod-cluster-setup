@@ -1,0 +1,2793 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "SageMaker AI recommendations on HyperPod, once per cluster, in ap-southeast-1: the execution role, the benchmark pods' role, the caller policy, the load generator's network, the OIDC provider when absent and the RBAC on the cluster. The RBAC function's role (AIRecRbac-*) holds a cluster-admin EKS access entry on the cluster for the life of the stack: whoever can change that function or pass that role is cluster-admin, so guard them with an SCP or a permissions boundary. The pods' role reads the optimization output of SageMaker capacity only: in-cluster kernel tuning and speculative decoding need another pod policy. Template version 1.",
+ "Parameters": {
+  "ClusterArn": {
+   "Type": "String",
+   "Description": "The HyperPod cluster to onboard, as ComputeSpec.ClusterConfig.ClusterArn names it. Its orchestrator must be EKS, in ap-southeast-1.",
+   "AllowedPattern": "^arn:aws:sagemaker:ap-southeast-1:[0-9]{12}:cluster/[a-z0-9]{12}$",
+   "ConstraintDescription": "a HyperPod cluster ARN in ap-southeast-1"
+  },
+  "EksClusterName": {
+   "Type": "String",
+   "Description": "The EKS cluster that orchestrates it (DescribeCluster Orchestrator.Eks). The stack checks the two match, and grants its functions on this cluster alone.",
+   "AllowedPattern": "^[0-9A-Za-z][A-Za-z0-9\\-_]{0,99}$",
+   "ConstraintDescription": "an EKS cluster name"
+  },
+  "Namespace": {
+   "Type": "String",
+   "Description": "The namespace your jobs name in ComputeSpec.ClusterConfig.Namespace. The stack creates it if it is absent and keeps it when the stack is deleted. With TaskGovernance on, an existing team's namespace, hyperpod-ns-<team>, which the stack never creates or deletes. Not amazon-cloudwatch, amazon-guardduty, argocd, aws-hyperpod, aws-observability, calico-system, cert-manager, default, external-secrets, flux-system, gpu-operator, hyperpod-inference-system, hyperpod-observability, istio-system, karpenter, kube-node-lease, kube-public, kube-system, kuberay-system, kubernetes-dashboard, kueue-system, monitoring, nvidia-device-plugin, prometheus, tigera-operator, vault or kube-*.",
+   "AllowedPattern": "^(?!kube-)[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+   "ConstraintDescription": "an RFC 1123 label that does not start with kube-"
+  },
+  "ModelS3Uris": {
+   "Type": "CommaDelimitedList",
+   "Description": "1 to 3 S3 prefixes, comma-separated, that the models your jobs serve (ModelSource.S3.S3Uri) are under, as s3://<bucket>/<prefix>/. The benchmark pods may read only these, so a job's LoRA adapters (AdapterSource) must be under one of them too. Each bucket must be owned by this account.",
+   "AllowedPattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[A-Za-z0-9!_.'()/-]{0,127}[A-Za-z0-9!_.'()-]/?$",
+   "ConstraintDescription": "s3://<bucket>/<prefix>/, a prefix of A-Z a-z 0-9 ! _ . ' ( ) / - only"
+  },
+  "OutputS3Uri": {
+   "Type": "String",
+   "Description": "The S3 prefix your jobs' OutputConfig.S3OutputLocation values are at or under, as s3://<bucket>/<prefix>/. Not a bucket's root, not overlapping a model prefix, and owned by this account.",
+   "AllowedPattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[A-Za-z0-9!_.'()/-]{0,127}[A-Za-z0-9!_.'()-]/?$",
+   "ConstraintDescription": "s3://<bucket>/<prefix>/, a prefix of A-Z a-z 0-9 ! _ . ' ( ) / - only"
+  },
+  "DatasetS3Uri": {
+   "Type": "String",
+   "Default": "",
+   "Description": "Empty, or the S3 prefix your jobs' datasets are under, as s3://<bucket>/<prefix>/. The execution role reads objects only under the model prefixes, this prefix, OutputS3Uri and SageMaker JumpStart's caches. It can list every key name in this prefix's bucket, which SageMaker's speculative-decoding check needs, so use a bucket that holds only datasets. Each bucket must be owned by this account.",
+   "AllowedPattern": "^$|^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[A-Za-z0-9!_.'()/-]{0,127}[A-Za-z0-9!_.'()-]/?$",
+   "ConstraintDescription": "empty, or s3://<bucket>/<prefix>/, a prefix of A-Z a-z 0-9 ! _ . ' ( ) / - only"
+  },
+  "CallerRoleNames": {
+   "Type": "CommaDelimitedList",
+   "Default": "",
+   "Description": "IAM roles that call CreateAIRecommendationJob, comma-separated. The stack attaches the caller policy to them. They gain the job API, passing the execution role to SageMaker and, only through an AWS service's forwarded credentials, UpdateCluster, the node add and delete on this cluster and the access entry, and with TrainingPlans UpdateCluster on the account's training plans in this Region. Their own direct calls of those are refused. A call through any service that forwards their credentials is not, such as CloudFormation without a service role, Step Functions or possibly Cloud Control API. Leave empty for IAM Identity Center, and add the policy the CallerPolicyName and CallerPolicyPath outputs name to the permission set as a customer managed policy.",
+   "AllowedPattern": "^$|^[\\w+=,.@-]{1,64}$",
+   "ConstraintDescription": "IAM role names"
+  },
+  "LoadGeneratorSecurityGroupId": {
+   "Type": "String",
+   "Default": "",
+   "Description": "Empty for the first cluster in a VPC: the stack creates the load generator's security group. For another cluster in the same VPC, that group's id: the stack then adds only this cluster's rules to it.",
+   "AllowedPattern": "^$|^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+   "ConstraintDescription": "empty, or a security group id"
+  },
+  "TaskGovernance": {
+   "Type": "String",
+   "Default": "false",
+   "AllowedValues": [
+    "true",
+    "false"
+   ],
+   "Description": "true when the cluster runs HyperPod task governance. Namespace is then an existing team's, whose compute quota covers the benchmark node. The stack creates no quota."
+  },
+  "TrainingPlans": {
+   "Type": "String",
+   "Default": "false",
+   "AllowedValues": [
+    "true",
+    "false"
+   ],
+   "Description": "true when your jobs name a training plan (Selector.TrainingPlanArn). The execution role may then read the account's training plans, and the caller policy grants UpdateCluster on every training plan of the account in this Region, only through an AWS service's forwarded credentials. Any service that forwards the callers' credentials can use that grant too. Leave false otherwise. Do not set it to false while a plan job runs: that job could then not set its plan group back to zero."
+  },
+  "PermissionsBoundaryArn": {
+   "Type": "String",
+   "Default": "",
+   "Description": "A permissions boundary your organization requires on new roles, set on each role the stack creates. Empty for none.",
+   "AllowedPattern": "^$|^arn:aws:iam::([0-9]{12}|aws):policy/.+$",
+   "ConstraintDescription": "empty, or an IAM policy ARN"
+  },
+  "NodeBorrow": {
+   "Type": "String",
+   "Default": "false",
+   "AllowedValues": [
+    "true",
+    "false"
+   ],
+   "Description": "true to let jobs whose NodeSource is IdleClusterNode taint and label one idle node of your instance groups while they run. It applies a ClusterRole that may get and patch nodes, bounded by a ValidatingAdmissionPolicy that admits only that taint and label, which needs Kubernetes 1.30 or later. On an older cluster the rest of the stack is still created and NodeBorrowStatus says why this was not applied. The grant is cluster-wide: it binds the group every Lumen role on the cluster maps to. Set back to false, the four objects stay until the last Lumen stack on the cluster is deleted, since other stacks share them. NodeBorrowStatus keeps saying on while they stay."
+  },
+  "ClusterRevision": {
+   "Type": "String",
+   "Default": "1",
+   "Description": "The stack reads the cluster's instance group roles when it is created. After you add an instance group with a new ExecutionRole, update the stack with any new value here so the caller policy can pass that role.",
+   "AllowedPattern": "^[A-Za-z0-9._-]{1,32}$",
+   "ConstraintDescription": "1 to 32 letters, digits, dots, dashes or underscores"
+  }
+ },
+ "Rules": {
+  "NamespaceIsNotReserved": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "amazon-cloudwatch",
+          "amazon-guardduty",
+          "argocd",
+          "aws-hyperpod",
+          "aws-observability",
+          "calico-system",
+          "cert-manager",
+          "default",
+          "external-secrets",
+          "flux-system",
+          "gpu-operator",
+          "hyperpod-inference-system",
+          "hyperpod-observability",
+          "istio-system",
+          "karpenter",
+          "kube-node-lease",
+          "kube-public",
+          "kube-system",
+          "kuberay-system",
+          "kubernetes-dashboard",
+          "kueue-system",
+          "monitoring",
+          "nvidia-device-plugin",
+          "prometheus",
+          "tigera-operator",
+          "vault"
+         ],
+         {
+          "Ref": "Namespace"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "AI recommendations refuse this namespace: a write grant there is a route to cluster-wide privileges"
+    }
+   ]
+  }
+ },
+ "Conditions": {
+  "HasPermissionsBoundary": {
+   "Fn::Not": [
+    {
+     "Fn::Equals": [
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      ""
+     ]
+    }
+   ]
+  },
+  "HasCallerRoles": {
+   "Fn::Not": [
+    {
+     "Fn::Equals": [
+      {
+       "Fn::Join": [
+        "",
+        {
+         "Ref": "CallerRoleNames"
+        }
+       ]
+      },
+      ""
+     ]
+    }
+   ]
+  },
+  "CreatesLoadGeneratorGroup": {
+   "Fn::Equals": [
+    {
+     "Ref": "LoadGeneratorSecurityGroupId"
+    },
+    ""
+   ]
+  },
+  "HasDataset": {
+   "Fn::Not": [
+    {
+     "Fn::Equals": [
+      {
+       "Ref": "DatasetS3Uri"
+      },
+      ""
+     ]
+    }
+   ]
+  },
+  "UsesTrainingPlans": {
+   "Fn::Equals": [
+    {
+     "Ref": "TrainingPlans"
+    },
+    "true"
+   ]
+  },
+  "HasModel2": {
+   "Fn::Not": [
+    {
+     "Fn::Equals": [
+      {
+       "Fn::Select": [
+        1,
+        {
+         "Fn::Split": [
+          ",",
+          {
+           "Fn::Join": [
+            ",",
+            [
+             {
+              "Fn::Join": [
+               ",",
+               {
+                "Ref": "ModelS3Uris"
+               }
+              ]
+             },
+             "",
+             "",
+             ""
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      ""
+     ]
+    }
+   ]
+  },
+  "HasModel3": {
+   "Fn::Not": [
+    {
+     "Fn::Equals": [
+      {
+       "Fn::Select": [
+        2,
+        {
+         "Fn::Split": [
+          ",",
+          {
+           "Fn::Join": [
+            ",",
+            [
+             {
+              "Fn::Join": [
+               ",",
+               {
+                "Ref": "ModelS3Uris"
+               }
+              ]
+             },
+             "",
+             "",
+             ""
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      ""
+     ]
+    }
+   ]
+  }
+ },
+ "Resources": {
+  "ClusterFactsRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecClusterFacts-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       },
+       "Action": "sts:AssumeRole"
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "Function",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "DescribesTheCluster",
+         "Effect": "Allow",
+         "Action": "sagemaker:DescribeCluster",
+         "Resource": {
+          "Ref": "ClusterArn"
+         }
+        },
+        {
+         "Sid": "DescribesTheEksCluster",
+         "Effect": "Allow",
+         "Action": "eks:DescribeCluster",
+         "Resource": {
+          "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EksClusterName}"
+         }
+        },
+        {
+         "Sid": "ReadsTheNetworkOidcProvidersAndQuotas",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeVpcs",
+          "iam:ListOpenIDConnectProviders",
+          "sagemaker:ListComputeQuotas"
+         ],
+         "Resource": "*"
+        },
+        {
+         "Sid": "WritesItsOwnLogs",
+         "Effect": "Allow",
+         "Action": [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+         ],
+         "Resource": [
+          {
+           "Fn::Join": [
+            "",
+            [
+             "arn:",
+             {
+              "Ref": "AWS::Partition"
+             },
+             ":logs:",
+             {
+              "Ref": "AWS::Region"
+             },
+             ":",
+             {
+              "Ref": "AWS::AccountId"
+             },
+             ":log-group:/aws/lambda/",
+             "AIRecClusterFacts-",
+             {
+              "Fn::Select": [
+               2,
+               {
+                "Fn::Split": [
+                 "/",
+                 {
+                  "Ref": "AWS::StackId"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           ]
+          },
+          {
+           "Fn::Join": [
+            "",
+            [
+             {
+              "Fn::Join": [
+               "",
+               [
+                "arn:",
+                {
+                 "Ref": "AWS::Partition"
+                },
+                ":logs:",
+                {
+                 "Ref": "AWS::Region"
+                },
+                ":",
+                {
+                 "Ref": "AWS::AccountId"
+                },
+                ":log-group:/aws/lambda/",
+                "AIRecClusterFacts-",
+                {
+                 "Fn::Select": [
+                  2,
+                  {
+                   "Fn::Split": [
+                    "/",
+                    {
+                     "Ref": "AWS::StackId"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              ]
+             },
+             ":*"
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    }
+   }
+  },
+  "ClusterFactsFunction": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecClusterFacts-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "Runtime": "python3.12",
+    "Handler": "index.handler",
+    "Timeout": 60,
+    "MemorySize": 512,
+    "Role": {
+     "Fn::GetAtt": [
+      "ClusterFactsRole",
+      "Arn"
+     ]
+    },
+    "Code": {
+     "ZipFile": "\"\"\"Reads the cluster the stack is launched for, and refuses one a recommendation cluster job refuses.\n\nRead-only: DescribeCluster on the one HyperPod and the one EKS cluster, the node group's and the\nVPC's describes, the account's IAM OIDC providers and, with TaskGovernance on, the cluster's\ncompute quotas. Runs before anything else in the stack\nis created. Every refusal is a FAILED response with the service's own text. A Delete changes nothing.\n\nAn Update that names another EKS cluster or namespace is refused before anything else is read.\nThe RBAC objects stay where the stack put them. Another stack may own the namespace it would\nmove to. The Physical ID records the pair the stack was created for. So the rollback of\na refused Update, which names that pair again, passes.\n\nThe Physical ID also records whether the stack's settled properties create the VPC's\nload-generator group (``OWN_GROUP``). An Update finds that group tagged. It lets it through\nonly for the stack that created it. The Physical ID is the settled state's: a refused Update\nreturns the one it was sent, so its rollback reads it. It does not read the refused Update's\nproperties, which its ``OldResourceProperties`` then are.\n\nWith TaskGovernance on, the namespace is an existing team's: task governance creates\n``hyperpod-ns-<team>`` for the team's compute quota and deletes it with the quota. So the stack\ncreates no quota, which would own the namespace. The facts refuse a team with no live quota on\nthe cluster, naming the quota the customer needs.\n\nThe template names its region in the function's ``AIREC_TEMPLATE_REGION``, so the zip itself is\nthe same for every region.\n\"\"\"\n\nimport json\nimport os\nimport re\n\nimport boto3\n\nREGION = os.environ.get(\"AIREC_TEMPLATE_REGION\", \"\")\nMAX_MODELS = 3\nCONTINUOUS = 'Continuous'\nAUTH_MODES = ['API', 'API_AND_CONFIG_MAP']\nTEAM_PREFIX = \"hyperpod-ns-\"\nLOAD_GENERATOR_TAG = 'lumen:load-generator'\nRESERVED_SEGMENTS = ['kernel_tuning_', 'speculative_decoding_']\nLOAD_SEGMENT = 'lumen_load'\nNOT_EKS = ('The cluster is Slurm-orchestrated. Lumen reaches a HyperPod cluster through its EKS control '\n 'plane, so only EKS-orchestrated clusters can be attached. Orchestrator is fixed at cluster '\n 'creation and cannot be changed.')\nNOT_CONTINUOUS = (\"The cluster's NodeProvisioningMode is not Continuous, so BatchAddClusterNodes is not \"\n 'supported on it and Lumen cannot bring up benchmark capacity. Recreate the cluster with '\n 'continuous provisioning, or attach a cluster that already has it.')\nAUTH_MODE = (\"The cluster's EKS authentication mode is CONFIG_MAP, which has no access-entry API, so Lumen \"\n 'cannot grant itself access. Switch the cluster to API_AND_CONFIG_MAP (UpdateClusterConfig). '\n 'Be aware this is forward-only: EKS does not allow switching back to CONFIG_MAP. Lumen will '\n 'not make this change for you.')\nPRIVATE_ENDPOINT = (\"Lumen could not open a connection to the cluster's Kubernetes API endpoint. If the cluster's \"\n 'API server endpoint is private, the Lumen worker has no route to it; public or '\n 'public-and-private endpoint access is required.')\nVPC_NOT_OWNED = ('Subnet {1}, where the load generator for HyperPod cluster {0} would run, is in {2}, which '\n 'account {3} owns, not {4}, the account this job runs for: a VPC shared with this account. '\n \"Lumen runs a cluster job's load generator only in a VPC the job's own account owns, so that \"\n \"what it can reach is that account's own network. Run the job on a cluster in a VPC this \"\n 'account owns.')\nS3_URI = re.compile(r\"s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])/([A-Za-z0-9!_.'()/-]{1,129})\")\nKEY_MAX = 128\nPID = \"airec-cluster-facts\"\n#: A compute quota in one of these states has its team's namespace on the cluster.\nLIVE_QUOTA = [\"Created\", \"Updating\", \"Updated\"]\nOWN_GROUP = \"own-load-generator-group\"\n#: CloudFormation takes a custom resource's response up to 4,096 bytes. The rest of it (the\n#: IDs, the reason) is held to well under the difference.\nDATA_MAX = 3072\n\n\nclass RefusedError(Exception):\n    pass\n\n\ndef location(uri, name):\n    \"\"\"``(bucket, key)``, the key with no slash at either end.\"\"\"\n    match = S3_URI.fullmatch(uri.strip())\n    key = match.group(2).strip(\"/\") if match else \"\"\n    if not match or not key or len(key) > KEY_MAX:\n        raise RefusedError(\n            f\"{name} {uri!r} is not s3://<bucket>/<prefix>/ with a prefix of up to {KEY_MAX} \"\n            \"of the characters A-Z a-z 0-9 ! _ . ' ( ) / -\"\n        )\n    return match.group(1), key\n\n\ndef s3_facts(props):\n    models = [m for m in props[\"ModelS3Uris\"] if m.strip()]\n    if not 1 <= len(models) <= MAX_MODELS:\n        raise RefusedError(f\"ModelS3Uris takes 1 to {MAX_MODELS} model prefixes, not {len(models)}\")\n    bucket, key = location(props[\"OutputS3Uri\"], \"OutputS3Uri\")\n    segments = key.split(\"/\")\n    if \"\" in segments or any(\n        s == LOAD_SEGMENT or s.startswith(tuple(RESERVED_SEGMENTS)) for s in segments\n    ):\n        raise RefusedError(\n            f\"OutputS3Uri {props['OutputS3Uri']!r} has an empty path segment, or one that is \"\n            f\"{LOAD_SEGMENT} or starts with {' or '.join(RESERVED_SEGMENTS)}, which the \"\n            \"optimization output's grants read as their own keys\"\n        )\n    data = {\"OutputBucket\": bucket, \"OutputKey\": key}\n\n    def overlaps_output(read):\n        return read[0] == bucket and (\n            (read[1] + \"/\").startswith(key + \"/\") or (key + \"/\").startswith(read[1] + \"/\")\n        )\n\n    dataset = (props.get(\"DatasetS3Uri\") or \"\").strip()\n    data[\"DatasetBucket\"], data[\"DatasetKey\"] = (\n        location(dataset, \"DatasetS3Uri\") if dataset else (\"\", \"\")\n    )\n    if dataset and overlaps_output((data[\"DatasetBucket\"], data[\"DatasetKey\"])):\n        raise RefusedError(\n            f\"DatasetS3Uri {dataset!r} and OutputS3Uri overlap, so what the jobs write could \"\n            \"land in the dataset the benchmarks read\"\n        )\n    for index in range(MAX_MODELS):\n        model = location(models[index], \"ModelS3Uris\") if index < len(models) else (\"\", \"\")\n        if overlaps_output(model):\n            raise RefusedError(\n                f\"model prefix {models[index]!r} and OutputS3Uri overlap, so what the jobs write \"\n                \"could land among the weights every candidate fetches\"\n            )\n        data[f\"ModelBucket{index + 1}\"], data[f\"ModelKey{index + 1}\"] = model\n    return data\n\n\ndef team_has_quota(sm, arn, team):\n    \"\"\"Whether ``team`` has a live compute quota on the cluster, so its namespace exists.\"\"\"\n    token = None\n    while True:\n        page = sm.list_compute_quotas(ClusterArn=arn, **({\"NextToken\": token} if token else {}))\n        for quota in page.get(\"ComputeQuotaSummaries\") or []:\n            target = quota.get(\"ComputeQuotaTarget\") or {}\n            if target.get(\"TeamName\") == team and quota.get(\"Status\") in LIVE_QUOTA:\n                return True\n        token = page.get(\"NextToken\")\n        if not token:\n            return False\n\n\ndef pinned(props):\n    \"\"\"The EKS cluster and namespace the stack was created for, as the Physical ID starts.\"\"\"\n    return f\"{PID}/{props['EksClusterName']}/{props['Namespace']}\"\n\n\ndef physical_id(props):\n    \"\"\"The Physical ID: ``pinned``, with ``OWN_GROUP`` when the stack creates the VPC's group.\"\"\"\n    return pinned(props) + (\"\" if props[\"LoadGeneratorSecurityGroupId\"] else \"/\" + OWN_GROUP)\n\n\ndef owns_group(pid, old, arn):\n    \"\"\"Whether the settled stack created the VPC's load-generator group: its Physical ID says.\n    One from before the Physical ID recorded the pair is read off the Update's old properties.\"\"\"\n    if pid.startswith(PID + \"/\"):\n        return pid.endswith(\"/\" + OWN_GROUP)\n    return old is not None and old.get(\"ClusterArn\") == arn and not old.get(\n        \"LoadGeneratorSecurityGroupId\"\n    )\n\n\ndef check_unmoved(event):\n    \"\"\"Refuse an Update to another EKS cluster or namespace. A stack created before the Physical\n    ID recorded the pair is held to the Update's old properties instead.\"\"\"\n    props, pid = event[\"ResourceProperties\"], event.get(\"PhysicalResourceId\", \"\")\n    old = event.get(\"OldResourceProperties\") or {}\n    was = pid if pid.startswith(PID + \"/\") else pinned({\"EksClusterName\": \"\", \"Namespace\": \"\", **old})\n    cluster, namespace = was[len(PID) + 1:].split(\"/\")[:2]\n    if f\"{PID}/{cluster}/{namespace}\" != pinned(props):\n        raise RefusedError(\n            f\"this stack set up AI recommendations in namespace {namespace!r} on EKS cluster {cluster!r}. \"\n            f\"An update cannot move it to namespace {props['Namespace']!r} on EKS cluster \"\n            f\"{props['EksClusterName']!r}: the RBAC objects would stay behind. Another stack \"\n            \"may own the new namespace. Launch a stack of its own there instead.\"\n        )\n\n\ndef facts(props, account, sm, eks, ec2, iam, old=None, pid=\"\"):\n    \"\"\"What the stack needs of the cluster, or ``RefusedError`` with the service's reason; ``old`` is an\n    Update's previous properties and ``pid`` its Physical ID.\"\"\"\n    data = s3_facts(props)\n    arn = props[\"ClusterArn\"]\n    cluster = sm.describe_cluster(ClusterName=arn)\n    eks_arn = (cluster.get(\"Orchestrator\") or {}).get(\"Eks\", {}).get(\"ClusterArn\", \"\")\n    if not eks_arn:\n        raise RefusedError(NOT_EKS)\n    if cluster.get(\"NodeProvisioningMode\") != CONTINUOUS:\n        raise RefusedError(NOT_CONTINUOUS)\n    name = eks_arn.split(\"/\")[-1]\n    if name != props[\"EksClusterName\"]:\n        raise RefusedError(\n            f\"EksClusterName is {props['EksClusterName']!r}, but {name!r} is the EKS cluster \"\n            f\"that orchestrates {arn}\"\n        )\n    eks_cluster = eks.describe_cluster(name=name)[\"cluster\"]\n    if (eks_cluster.get(\"accessConfig\") or {}).get(\"authenticationMode\") not in AUTH_MODES:\n        raise RefusedError(AUTH_MODE)\n    if (eks_cluster.get(\"resourcesVpcConfig\") or {}).get(\"endpointPublicAccess\") is False:\n        raise RefusedError(PRIVATE_ENDPOINT)\n    vpc_config = cluster[\"VpcConfig\"]\n    node_group = vpc_config[\"SecurityGroupIds\"][0]\n    groups = ec2.describe_security_groups(GroupIds=[node_group])[\"SecurityGroups\"]\n    vpc = groups[0][\"VpcId\"]\n    owner = ec2.describe_vpcs(VpcIds=[vpc])[\"Vpcs\"][0][\"OwnerId\"]\n    if owner != account:\n        raise RefusedError(\n            VPC_NOT_OWNED.format(cluster[\"ClusterName\"], vpc_config[\"Subnets\"][0], vpc, owner, account)\n        )\n    tagged = [\n        g[\"GroupId\"]\n        for g in ec2.describe_security_groups(\n            Filters=[\n                {\"Name\": \"vpc-id\", \"Values\": [vpc]},\n                {\"Name\": \"tag:\" + LOAD_GENERATOR_TAG, \"Values\": [\"true\"]},\n            ]\n        )[\"SecurityGroups\"]\n    ]\n    given = props[\"LoadGeneratorSecurityGroupId\"]\n    if given and given not in tagged:\n        raise RefusedError(\n            f\"LoadGeneratorSecurityGroupId {given} is not a security group in {vpc} tagged \"\n            f\"{LOAD_GENERATOR_TAG}=true\"\n        )\n    # On an Update the stack that created the VPC's group finds that group tagged.\n    own = old is not None and owns_group(pid, old, arn) and len(tagged) == 1\n    if not given and tagged and not own:\n        raise RefusedError(\n            f\"{vpc} already has the load generator's security group, {', '.join(tagged)}: \"\n            \"pass it as LoadGeneratorSecurityGroupId, since the service refuses a VPC with several\"\n        )\n    namespace = props[\"Namespace\"]\n    team = namespace[len(TEAM_PREFIX):]\n    if props[\"TaskGovernance\"] == \"true\" and not (\n        namespace.startswith(TEAM_PREFIX) and re.fullmatch(r\"[a-z0-9]([-a-z0-9]{0,39}[a-z0-9])?\", team)\n    ):\n        raise RefusedError(\n            f\"with TaskGovernance on, Namespace is the team's, {TEAM_PREFIX}<team>, not \"\n            f\"{namespace!r}\"\n        )\n    if props[\"TaskGovernance\"] == \"true\" and not team_has_quota(sm, arn, team):\n        raise RefusedError(\n            f\"with TaskGovernance on, Namespace {namespace!r} must be an existing team's, and \"\n            f\"{arn} has no live compute quota for team {team!r}. Create one with \"\n            f\"CreateComputeQuota, ComputeQuotaTarget.TeamName {team!r}, covering the benchmark \"\n            \"node's instance type, then launch the stack again. The stack creates no quota, so \"\n            \"the team and its namespace outlive it.\"\n        )\n    issuer = eks_cluster[\"identity\"][\"oidc\"][\"issuer\"].removeprefix(\"https://\")\n    providers = iam.list_open_id_connect_providers()[\"OpenIDConnectProviderList\"]\n    roles = sorted({g[\"ExecutionRole\"] for g in cluster.get(\"InstanceGroups\") or []})\n    if not roles:\n        raise RefusedError(f\"{arn} has no instance group, whose ExecutionRole a job names\")\n    data.update(\n        VpcId=vpc,\n        NodeSecurityGroupId=node_group,\n        OidcIssuerHost=issuer,\n        OidcProviderExists=str(\n            any(p[\"Arn\"].endswith(\":oidc-provider/\" + issuer) for p in providers)\n        ).lower(),\n        NodeRoleArns='\",\"'.join(roles),\n    )\n    size = len(json.dumps(data))\n    if size > DATA_MAX:\n        raise RefusedError(\n            f\"{arn}'s instance groups name {len(roles)} distinct ExecutionRoles. With them the \"\n            f\"cluster facts take {size} bytes, past the {DATA_MAX} a CloudFormation custom \"\n            \"resource can return. Use fewer distinct roles across the instance groups.\"\n        )\n    return data\n\n\ndef handler(event, context):\n    import cfnresponse\n\n    data, status, reason = {}, cfnresponse.SUCCESS, None\n    pid = event.get(\"PhysicalResourceId\") or PID\n    try:\n        if event[\"RequestType\"] == \"Update\":\n            check_unmoved(event)\n        if event[\"RequestType\"] != \"Delete\":\n            account, region = context.invoked_function_arn.split(\":\")[4], REGION\n            if context.invoked_function_arn.split(\":\")[3] != region:\n                raise RefusedError(f\"this template is rendered for {region}; launch it there\")\n            sm, eks, ec2 = (boto3.client(s, region_name=region) for s in (\"sagemaker\", \"eks\", \"ec2\"))\n            data = facts(\n                event[\"ResourceProperties\"], account, sm, eks, ec2, boto3.client(\"iam\"),\n                event.get(\"OldResourceProperties\") if event[\"RequestType\"] == \"Update\" else None,\n                pid,\n            )\n            pid = physical_id(event[\"ResourceProperties\"])\n    except Exception as error:\n        status, reason = cfnresponse.FAILED, str(error)[:1000]\n    cfnresponse.send(event, context, status, data, pid, reason=reason)\n"
+    },
+    "Environment": {
+     "Variables": {
+      "AIREC_TEMPLATE_REGION": "ap-southeast-1"
+     }
+    }
+   },
+   "DependsOn": [
+    "ClusterFactsLogGroup"
+   ]
+  },
+  "ClusterFacts": {
+   "Type": "Custom::AIRecClusterFacts",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "ClusterFactsFunction",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": 600,
+    "ClusterArn": {
+     "Ref": "ClusterArn"
+    },
+    "EksClusterName": {
+     "Ref": "EksClusterName"
+    },
+    "Namespace": {
+     "Ref": "Namespace"
+    },
+    "ModelS3Uris": {
+     "Ref": "ModelS3Uris"
+    },
+    "OutputS3Uri": {
+     "Ref": "OutputS3Uri"
+    },
+    "DatasetS3Uri": {
+     "Ref": "DatasetS3Uri"
+    },
+    "LoadGeneratorSecurityGroupId": {
+     "Ref": "LoadGeneratorSecurityGroupId"
+    },
+    "TaskGovernance": {
+     "Ref": "TaskGovernance"
+    },
+    "TemplateVersion": "1",
+    "ClusterRevision": {
+     "Ref": "ClusterRevision"
+    }
+   }
+  },
+  "OidcProviderRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecOidcProvider-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       },
+       "Action": "sts:AssumeRole"
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "Function",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "CreatesTheClustersOidcProvider",
+         "Effect": "Allow",
+         "Action": "iam:CreateOpenIDConnectProvider",
+         "Resource": {
+          "Fn::Sub": [
+           "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/${Host}",
+           {
+            "Host": {
+             "Fn::GetAtt": [
+              "ClusterFacts",
+              "OidcIssuerHost"
+             ]
+            }
+           }
+          ]
+         }
+        },
+        {
+         "Sid": "WritesItsOwnLogs",
+         "Effect": "Allow",
+         "Action": [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+         ],
+         "Resource": [
+          {
+           "Fn::Join": [
+            "",
+            [
+             "arn:",
+             {
+              "Ref": "AWS::Partition"
+             },
+             ":logs:",
+             {
+              "Ref": "AWS::Region"
+             },
+             ":",
+             {
+              "Ref": "AWS::AccountId"
+             },
+             ":log-group:/aws/lambda/",
+             "AIRecOidcProvider-",
+             {
+              "Fn::Select": [
+               2,
+               {
+                "Fn::Split": [
+                 "/",
+                 {
+                  "Ref": "AWS::StackId"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           ]
+          },
+          {
+           "Fn::Join": [
+            "",
+            [
+             {
+              "Fn::Join": [
+               "",
+               [
+                "arn:",
+                {
+                 "Ref": "AWS::Partition"
+                },
+                ":logs:",
+                {
+                 "Ref": "AWS::Region"
+                },
+                ":",
+                {
+                 "Ref": "AWS::AccountId"
+                },
+                ":log-group:/aws/lambda/",
+                "AIRecOidcProvider-",
+                {
+                 "Fn::Select": [
+                  2,
+                  {
+                   "Fn::Split": [
+                    "/",
+                    {
+                     "Ref": "AWS::StackId"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              ]
+             },
+             ":*"
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    }
+   }
+  },
+  "OidcProviderFunction": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecOidcProvider-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "Runtime": "python3.12",
+    "Handler": "index.handler",
+    "Timeout": 60,
+    "MemorySize": 512,
+    "Role": {
+     "Fn::GetAtt": [
+      "OidcProviderRole",
+      "Arn"
+     ]
+    },
+    "Code": {
+     "ZipFile": "\"\"\"The IAM OIDC provider for the cluster's issuer, created only when the account has none.\n\nThe cluster facts say whether one exists. One that existed is never touched, and the Physical\nID records which case this is. No provider is ever deleted, even one this function created:\nthe provider is the account's one trust in the cluster's issuer, and once it exists other\nroles may trust it too (the customer's own IRSA roles, another tool's), so deleting it with the\nstack would break them silently. The stack retains the resource as well (``DeletionPolicy``).\n\"\"\"\n\nimport boto3\n\nAUDIENCE = \"sts.amazonaws.com\"\n\n\ndef provide(event, account, iam, partition=\"aws\"):\n    \"\"\"The Physical ID: ``created:<arn>`` or ``existing:<arn>``.\"\"\"\n    props, kind = event[\"ResourceProperties\"], event[\"RequestType\"]\n    pid = event.get(\"PhysicalResourceId\", \"\")\n    if kind == \"Delete\":\n        return pid\n    host = props[\"IssuerHost\"]\n    arn = f\"arn:{partition}:iam::{account}:oidc-provider/{host}\"\n    if kind == \"Update\" and pid.endswith(\":\" + arn):\n        return pid\n    if props[\"Exists\"] == \"true\":\n        return \"existing:\" + arn\n    try:\n        iam.create_open_id_connect_provider(Url=\"https://\" + host, ClientIDList=[AUDIENCE])\n    except iam.exceptions.EntityAlreadyExistsException:\n        return \"existing:\" + arn\n    return \"created:\" + arn\n\n\ndef handler(event, context):\n    import cfnresponse\n\n    pid, status, reason = event.get(\"PhysicalResourceId\", \"airec-oidc\"), cfnresponse.SUCCESS, None\n    try:\n        arn = context.invoked_function_arn.split(\":\")\n        pid = provide(event, arn[4], boto3.client(\"iam\"), arn[1])\n    except Exception as error:\n        status, reason = cfnresponse.FAILED, str(error)[:1000]\n    cfnresponse.send(event, context, status, {}, pid, reason=reason)\n"
+    }
+   },
+   "DependsOn": [
+    "ClusterFacts",
+    "OidcProviderLogGroup"
+   ]
+  },
+  "OidcProvider": {
+   "Type": "Custom::AIRecOidcProvider",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "OidcProviderFunction",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": 600,
+    "IssuerHost": {
+     "Fn::GetAtt": [
+      "ClusterFacts",
+      "OidcIssuerHost"
+     ]
+    },
+    "Exists": {
+     "Fn::GetAtt": [
+      "ClusterFacts",
+      "OidcProviderExists"
+     ]
+    }
+   }
+  },
+  "ExecutionRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecExecution-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "Description": {
+     "Fn::Sub": "SageMaker AI recommendations execution role for ${ClusterArn}: CreateAIRecommendationJob.RoleArn"
+    },
+    "AssumeRolePolicyDocument": {
+     "Fn::Sub": [
+      "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"SageMakerRunsTheBenchmarkJob\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":[\"sagemaker.amazonaws.com\"]},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"aws:SourceAccount\":\"${AWS::AccountId}\"}}},{\"Sid\":\"LumenReachesTheCluster\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"${ServiceAccountRoot}\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"ArnEquals\":{\"aws:PrincipalArn\":\"arn:aws:iam::233719370198:role/lumen-ecs-task-role-prod-sin\"},\"StringLike\":{\"sts:RoleSessionName\":\"recjob-*\"},\"StringEquals\":{\"sts:ExternalId\":\"${AWS::AccountId}\"}}},{\"Sid\":\"BenchmarkingServiceAssumesTheRole\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::233719370198:root\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"ArnLike\":{\"aws:PrincipalArn\":\"arn:aws:iam::233719370198:role/lumen-benchmarking/*\"},\"StringLike\":{\"sts:RoleSessionName\":\"AIBenchmarkJob-*\"},\"StringEquals\":{\"sts:ExternalId\":\"${AWS::AccountId}\"}}}]}",
+      {
+       "ServiceAccountRoot": {
+        "Fn::Join": [
+         "",
+         [
+          "arn:",
+          {
+           "Fn::Select": [
+            1,
+            {
+             "Fn::Split": [
+              ":",
+              "arn:aws:iam::233719370198:role/lumen-ecs-task-role-prod-sin"
+             ]
+            }
+           ]
+          },
+          ":iam::",
+          {
+           "Fn::Select": [
+            4,
+            {
+             "Fn::Split": [
+              ":",
+              "arn:aws:iam::233719370198:role/lumen-ecs-task-role-prod-sin"
+             ]
+            }
+           ]
+          },
+          ":root"
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "AIRecReadsTheOnboardingVersion",
+      "PolicyDocument": {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AIRecReadsTheOnboardingVersion\",\"Effect\":\"Allow\",\"Action\":\"iam:GetRole\",\"Resource\":\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"}]}",
+        {
+         "ExecutionRoleName": {
+          "Fn::Join": [
+           "",
+           [
+            "AIRecExecution-",
+            {
+             "Fn::Select": [
+              2,
+              {
+               "Fn::Split": [
+                "/",
+                {
+                 "Ref": "AWS::StackId"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "PolicyName": "LumenDeletesTheSpeculativeDecodingIntermediates",
+      "PolicyDocument": {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenDeletesTheSpeculativeDecodingIntermediates\",\"Effect\":\"Allow\",\"Action\":[\"s3:DeleteObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/speculative_decoding_*/attempt-*/*-?-of-4/output/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/speculative_decoding_*/attempt-*/*-?-of-4/output/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-opt-publish\"},\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}}]}",
+        {
+         "OutputBucket": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputBucket"
+          ]
+         },
+         "OutputKey": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputKey"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "airec:onboarding",
+      "Value": "1"
+     }
+    ]
+   }
+  },
+  "PodsRole": {
+   "Type": "AWS::IAM::Role",
+   "DependsOn": [
+    "OidcProvider"
+   ],
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecExecution-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       },
+       "-Pods"
+      ]
+     ]
+    },
+    "Description": {
+     "Fn::Sub": "SageMaker AI recommendations benchmark pods on ${ClusterArn}: the weights fetch, through IRSA"
+    },
+    "AssumeRolePolicyDocument": {
+     "Fn::Sub": [
+      "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenBenchmarkPodsFetchTheWeights\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::${AWS::AccountId}:oidc-provider/${OidcIssuerHost}\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"${OidcIssuerHost}:sub\":\"system:serviceaccount:${Namespace}:lumen-benchmark\",\"${OidcIssuerHost}:aud\":\"sts.amazonaws.com\"}}}]}",
+      {
+       "OidcIssuerHost": {
+        "Fn::GetAtt": [
+         "ClusterFacts",
+         "OidcIssuerHost"
+        ]
+       }
+      }
+     ]
+    },
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "airec:onboarding",
+      "Value": "1"
+     }
+    ]
+   }
+  },
+  "ClusterJobPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Join": [
+      "-",
+      [
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "ClusterJob"
+      ]
+     ]
+    },
+    "Roles": [
+     {
+      "Ref": "ExecutionRole"
+     }
+    ],
+    "PolicyDocument": {
+     "Fn::If": [
+      "UsesTrainingPlans",
+      {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsClusters\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:DescribeCluster\",\"eks:DescribeCluster\",\"sagemaker:DescribeClusterNode\",\"sagemaker:ListClusterNodes\",\"sagemaker:DescribeTrainingPlan\"],\"Resource\":[\"arn:*:eks:*:${AWS::AccountId}:cluster/*\",\"arn:*:sagemaker:*:${AWS::AccountId}:cluster/*\",\"arn:*:sagemaker:*:${AWS::AccountId}:training-plan/*\"]},{\"Sid\":\"LumenReleasesTheBenchmarkNodes\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:BatchDeleteClusterNodes\"],\"Resource\":\"${ClusterArn}\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-cleanup\"}}},{\"Sid\":\"LumenAccessEntryLease\",\"Effect\":\"Allow\",\"Action\":[\"eks:DeleteAccessEntry\",\"eks:DisassociateAccessPolicy\",\"eks:TagResource\",\"eks:UntagResource\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*/role/${AWS::AccountId}/${ExecutionRoleName}/*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceTag/lumen:created-by\":\"sagemaker-lumen\"}}},{\"Sid\":\"LumenReadsAnyAccessEntryByName\",\"Effect\":\"Allow\",\"Action\":[\"eks:DescribeAccessEntry\",\"eks:ListAssociatedAccessPolicies\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*\"},{\"Sid\":\"LumenWritesTheBenchmarkOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/benchmark/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/benchmark/*\"]},{\"Sid\":\"LumenWritesTheDeploymentFiles\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/recommendations/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-output-write\"}}},{\"Sid\":\"LumenUsesYourBucketKeysThroughS3\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\",\"kms:GenerateDataKey\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"kms:ViaService\":\"s3.ap-southeast-1.amazonaws.com\"}}},{\"Sid\":\"LumenRegistersTheRecommendation\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateModelPackageGroup\",\"sagemaker:DescribeModelPackageGroup\",\"sagemaker:CreateModelPackage\",\"sagemaker:AddTags\",\"iam:GetRole\",\"iam:SimulatePrincipalPolicy\"],\"Resource\":[\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model-package-group/*\",\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model-package/*\",\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}-Pods\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenRunsTheLoadGeneratorAsATrainingJob\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateTrainingJob\",\"sagemaker:DescribeTrainingJob\",\"sagemaker:StopTrainingJob\",\"sagemaker:AddTags\"],\"Resource\":\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:training-job/*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:AIBenchmarkJob-*\"}}},{\"Sid\":\"LumenGetsAnEcrToken\",\"Effect\":\"Allow\",\"Action\":[\"ecr:GetAuthorizationToken\",\"eks:ListTagsForResource\"],\"Resource\":\"*\"},{\"Sid\":\"LumenPullsTheLoadGeneratorImage\",\"Effect\":\"Allow\",\"Action\":[\"ecr:BatchCheckLayerAvailability\",\"ecr:BatchGetImage\",\"ecr:GetDownloadUrlForLayer\"],\"Resource\":\"arn:*:ecr:ap-southeast-1:*:repository/*\"},{\"Sid\":\"LumenCreatesTheLoadGeneratorsInterface\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterface\"],\"Resource\":\"arn:*:ec2:ap-southeast-1:${AWS::AccountId}:network-interface/*\"},{\"Sid\":\"LumenPlacesTheLoadGeneratorInYourVpc\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterface\"],\"Resource\":[\"arn:*:ec2:ap-southeast-1:*:subnet/*\",\"arn:*:ec2:ap-southeast-1:*:security-group/*\"],\"Condition\":{\"ArnLike\":{\"ec2:Vpc\":\"arn:*:ec2:ap-southeast-1:*:vpc/${VpcId}\"}}},{\"Sid\":\"LumenManagesTheLoadGeneratorsInterface\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterfacePermission\",\"ec2:DeleteNetworkInterface\"],\"Resource\":\"arn:*:ec2:ap-southeast-1:${AWS::AccountId}:network-interface/*\",\"Condition\":{\"ArnLike\":{\"ec2:Vpc\":\"arn:*:ec2:ap-southeast-1:*:vpc/${VpcId}\"}}},{\"Sid\":\"LumenRemovesTheInterfacePermission\",\"Effect\":\"Allow\",\"Action\":[\"ec2:DeleteNetworkInterfacePermission\"],\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenReadsYourVpcLayout\",\"Effect\":\"Allow\",\"Action\":[\"ec2:DescribeNetworkInterfaces\",\"ec2:DescribeSubnets\",\"ec2:DescribeSecurityGroups\",\"ec2:DescribeVpcs\",\"ec2:DescribeDhcpOptions\",\"ec2:DescribeRouteTables\"],\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenReadsTheInferenceOperatorAddon\",\"Effect\":\"Allow\",\"Action\":[\"eks:ListAddons\",\"eks:DescribeAddon\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenRecordsInputLineage\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateArtifact\",\"sagemaker:DescribeArtifact\",\"sagemaker:CreateAction\",\"sagemaker:DescribeAction\",\"sagemaker:AddAssociation\"],\"Resource\":[\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:artifact/*\",\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:action/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenFindsTheInputsLineageArtifact\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:ListArtifacts\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenPassesThisRoleToTheTrainingJob\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"StringLike\":{\"aws:userid\":\"*:AIBenchmarkJob-*\"}}}]}",
+        {
+         "ExecutionRoleName": {
+          "Fn::Join": [
+           "",
+           [
+            "AIRecExecution-",
+            {
+             "Fn::Select": [
+              2,
+              {
+               "Fn::Split": [
+                "/",
+                {
+                 "Ref": "AWS::StackId"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          ]
+         },
+         "VpcId": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "VpcId"
+          ]
+         },
+         "OutputBucket": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputBucket"
+          ]
+         },
+         "OutputKey": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputKey"
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsClusters\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:DescribeCluster\",\"eks:DescribeCluster\",\"sagemaker:DescribeClusterNode\",\"sagemaker:ListClusterNodes\"],\"Resource\":[\"arn:*:eks:*:${AWS::AccountId}:cluster/*\",\"arn:*:sagemaker:*:${AWS::AccountId}:cluster/*\"]},{\"Sid\":\"LumenReleasesTheBenchmarkNodes\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:BatchDeleteClusterNodes\"],\"Resource\":\"${ClusterArn}\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-cleanup\"}}},{\"Sid\":\"LumenAccessEntryLease\",\"Effect\":\"Allow\",\"Action\":[\"eks:DeleteAccessEntry\",\"eks:DisassociateAccessPolicy\",\"eks:TagResource\",\"eks:UntagResource\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*/role/${AWS::AccountId}/${ExecutionRoleName}/*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceTag/lumen:created-by\":\"sagemaker-lumen\"}}},{\"Sid\":\"LumenReadsAnyAccessEntryByName\",\"Effect\":\"Allow\",\"Action\":[\"eks:DescribeAccessEntry\",\"eks:ListAssociatedAccessPolicies\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*\"},{\"Sid\":\"LumenWritesTheBenchmarkOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/benchmark/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/benchmark/*\"]},{\"Sid\":\"LumenWritesTheDeploymentFiles\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/recommendations/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-output-write\"}}},{\"Sid\":\"LumenUsesYourBucketKeysThroughS3\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\",\"kms:GenerateDataKey\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"kms:ViaService\":\"s3.ap-southeast-1.amazonaws.com\"}}},{\"Sid\":\"LumenRegistersTheRecommendation\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateModelPackageGroup\",\"sagemaker:DescribeModelPackageGroup\",\"sagemaker:CreateModelPackage\",\"sagemaker:AddTags\",\"iam:GetRole\",\"iam:SimulatePrincipalPolicy\"],\"Resource\":[\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model-package-group/*\",\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model-package/*\",\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}-Pods\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenRunsTheLoadGeneratorAsATrainingJob\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateTrainingJob\",\"sagemaker:DescribeTrainingJob\",\"sagemaker:StopTrainingJob\",\"sagemaker:AddTags\"],\"Resource\":\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:training-job/*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:AIBenchmarkJob-*\"}}},{\"Sid\":\"LumenGetsAnEcrToken\",\"Effect\":\"Allow\",\"Action\":[\"ecr:GetAuthorizationToken\",\"eks:ListTagsForResource\"],\"Resource\":\"*\"},{\"Sid\":\"LumenPullsTheLoadGeneratorImage\",\"Effect\":\"Allow\",\"Action\":[\"ecr:BatchCheckLayerAvailability\",\"ecr:BatchGetImage\",\"ecr:GetDownloadUrlForLayer\"],\"Resource\":\"arn:*:ecr:ap-southeast-1:*:repository/*\"},{\"Sid\":\"LumenCreatesTheLoadGeneratorsInterface\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterface\"],\"Resource\":\"arn:*:ec2:ap-southeast-1:${AWS::AccountId}:network-interface/*\"},{\"Sid\":\"LumenPlacesTheLoadGeneratorInYourVpc\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterface\"],\"Resource\":[\"arn:*:ec2:ap-southeast-1:*:subnet/*\",\"arn:*:ec2:ap-southeast-1:*:security-group/*\"],\"Condition\":{\"ArnLike\":{\"ec2:Vpc\":\"arn:*:ec2:ap-southeast-1:*:vpc/${VpcId}\"}}},{\"Sid\":\"LumenManagesTheLoadGeneratorsInterface\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterfacePermission\",\"ec2:DeleteNetworkInterface\"],\"Resource\":\"arn:*:ec2:ap-southeast-1:${AWS::AccountId}:network-interface/*\",\"Condition\":{\"ArnLike\":{\"ec2:Vpc\":\"arn:*:ec2:ap-southeast-1:*:vpc/${VpcId}\"}}},{\"Sid\":\"LumenRemovesTheInterfacePermission\",\"Effect\":\"Allow\",\"Action\":[\"ec2:DeleteNetworkInterfacePermission\"],\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenReadsYourVpcLayout\",\"Effect\":\"Allow\",\"Action\":[\"ec2:DescribeNetworkInterfaces\",\"ec2:DescribeSubnets\",\"ec2:DescribeSecurityGroups\",\"ec2:DescribeVpcs\",\"ec2:DescribeDhcpOptions\"],\"Resource\":\"*\",\"Condition\":{\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenReadsTheInferenceOperatorAddon\",\"Effect\":\"Allow\",\"Action\":[\"eks:ListAddons\",\"eks:DescribeAddon\"],\"Resource\":\"arn:*:eks:ap-southeast-1:${AWS::AccountId}:*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenRecordsInputLineage\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateArtifact\",\"sagemaker:DescribeArtifact\",\"sagemaker:CreateAction\",\"sagemaker:DescribeAction\",\"sagemaker:AddAssociation\"],\"Resource\":[\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:artifact/*\",\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:action/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenFindsTheInputsLineageArtifact\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:ListArtifacts\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenPassesThisRoleToTheTrainingJob\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"StringLike\":{\"aws:userid\":\"*:AIBenchmarkJob-*\"}}}]}",
+        {
+         "ExecutionRoleName": {
+          "Fn::Join": [
+           "",
+           [
+            "AIRecExecution-",
+            {
+             "Fn::Select": [
+              2,
+              {
+               "Fn::Split": [
+                "/",
+                {
+                 "Ref": "AWS::StackId"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          ]
+         },
+         "VpcId": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "VpcId"
+          ]
+         },
+         "OutputBucket": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputBucket"
+          ]
+         },
+         "OutputKey": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputKey"
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "ReadPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Join": [
+      "-",
+      [
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "Reads"
+      ]
+     ]
+    },
+    "Roles": [
+     {
+      "Ref": "ExecutionRole"
+     }
+    ],
+    "PolicyDocument": {
+     "Fn::If": [
+      "HasDataset",
+      {
+       "Fn::If": [
+        "HasModel3",
+        {
+         "Fn::Sub": [
+          "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${ModelBucket2}/${ModelKey2}/*\",\"arn:*:s3:::${ModelBucket3}/${ModelKey3}/*\",\"arn:*:s3:::${DatasetBucket}/${DatasetKey}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}\",\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket3}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey3}\",\"${ModelKey3}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts4\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${DatasetKey}\",\"${DatasetKey}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts5\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]},{\"Sid\":\"SageMakerChecksTheSpeculativeDecodingDataset\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"]}]}",
+          {
+           "OutputBucket": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputBucket"
+            ]
+           },
+           "OutputKey": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputKey"
+            ]
+           },
+           "DatasetBucket": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "DatasetBucket"
+            ]
+           },
+           "DatasetKey": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "DatasetKey"
+            ]
+           },
+           "ModelBucket3": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket3"
+            ]
+           },
+           "ModelKey3": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey3"
+            ]
+           },
+           "ModelBucket2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket2"
+            ]
+           },
+           "ModelKey2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey2"
+            ]
+           },
+           "ModelBucket1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket1"
+            ]
+           },
+           "ModelKey1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey1"
+            ]
+           }
+          }
+         ]
+        },
+        {
+         "Fn::If": [
+          "HasModel2",
+          {
+           "Fn::Sub": [
+            "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${ModelBucket2}/${ModelKey2}/*\",\"arn:*:s3:::${DatasetBucket}/${DatasetKey}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}\",\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${DatasetKey}\",\"${DatasetKey}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts4\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]},{\"Sid\":\"SageMakerChecksTheSpeculativeDecodingDataset\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"]}]}",
+            {
+             "OutputBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputBucket"
+              ]
+             },
+             "OutputKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputKey"
+              ]
+             },
+             "DatasetBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "DatasetBucket"
+              ]
+             },
+             "DatasetKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "DatasetKey"
+              ]
+             },
+             "ModelBucket2": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket2"
+              ]
+             },
+             "ModelKey2": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey2"
+              ]
+             },
+             "ModelBucket1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket1"
+              ]
+             },
+             "ModelKey1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey1"
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": [
+            "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${DatasetBucket}/${DatasetKey}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${DatasetKey}\",\"${DatasetKey}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]},{\"Sid\":\"SageMakerChecksTheSpeculativeDecodingDataset\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${DatasetBucket}\"]}]}",
+            {
+             "OutputBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputBucket"
+              ]
+             },
+             "OutputKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputKey"
+              ]
+             },
+             "DatasetBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "DatasetBucket"
+              ]
+             },
+             "DatasetKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "DatasetKey"
+              ]
+             },
+             "ModelBucket1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket1"
+              ]
+             },
+             "ModelKey1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey1"
+              ]
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "Fn::If": [
+        "HasModel3",
+        {
+         "Fn::Sub": [
+          "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${ModelBucket2}/${ModelKey2}/*\",\"arn:*:s3:::${ModelBucket3}/${ModelKey3}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}\",\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket3}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey3}\",\"${ModelKey3}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts4\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]}]}",
+          {
+           "OutputBucket": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputBucket"
+            ]
+           },
+           "OutputKey": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputKey"
+            ]
+           },
+           "ModelBucket3": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket3"
+            ]
+           },
+           "ModelKey3": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey3"
+            ]
+           },
+           "ModelBucket2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket2"
+            ]
+           },
+           "ModelKey2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey2"
+            ]
+           },
+           "ModelBucket1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket1"
+            ]
+           },
+           "ModelKey1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey1"
+            ]
+           }
+          }
+         ]
+        },
+        {
+         "Fn::If": [
+          "HasModel2",
+          {
+           "Fn::Sub": [
+            "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${ModelBucket2}/${ModelKey2}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}\",\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]}]}",
+            {
+             "OutputBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputBucket"
+              ]
+             },
+             "OutputKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputKey"
+              ]
+             },
+             "ModelBucket2": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket2"
+              ]
+             },
+             "ModelKey2": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey2"
+              ]
+             },
+             "ModelBucket1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket1"
+              ]
+             },
+             "ModelKey1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey1"
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": [
+            "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenReadsTheModelArtifacts\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*\",\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1/*\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1/*\"]},{\"Sid\":\"LumenListsTheModelArtifacts1\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}\",\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenListsTheModelArtifacts2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}\",\"${OutputKey}/*\"]}}},{\"Sid\":\"LumenListsJumpStartsCaches\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:*:s3:::jumpstart-cache-prod-ap-southeast-1\",\"arn:*:s3:::jumpstart-private-cache-prod-ap-southeast-1\"]}]}",
+            {
+             "OutputBucket": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputBucket"
+              ]
+             },
+             "OutputKey": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "OutputKey"
+              ]
+             },
+             "ModelBucket1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelBucket1"
+              ]
+             },
+             "ModelKey1": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "ModelKey1"
+              ]
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "OptimizationPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Join": [
+      "-",
+      [
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "Optimization"
+      ]
+     ]
+    },
+    "Roles": [
+     {
+      "Ref": "ExecutionRole"
+     }
+    ],
+    "PolicyDocument": {
+     "Fn::Sub": [
+      "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenRunsTheOptimizationJobs\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateOptimizationJob\",\"sagemaker:DescribeOptimizationJob\",\"sagemaker:StopOptimizationJob\",\"sagemaker:AddTags\"],\"Resource\":\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:optimization-job/*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenCreatesTheTargetModelForSpeculativeDecoding\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateModel\",\"sagemaker:DescribeModel\",\"sagemaker:DeleteModel\",\"sagemaker:AddTags\"],\"Resource\":\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model/*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenPassesThisRoleToTheOptimizationJobs\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenLetsNeoRunTheOptimizationsTrainingJobs\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateTrainingJob\",\"sagemaker:DescribeTrainingJob\",\"sagemaker:StopTrainingJob\",\"sagemaker:CreateModel\",\"sagemaker:DescribeModel\",\"sagemaker:AddTags\"],\"Resource\":[\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:training-job/*\",\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:SageMakerNeoSession\"}}},{\"Sid\":\"LumenLetsNeoPassThisRoleToItsTrainingJobs\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"StringLike\":{\"aws:userid\":\"*:SageMakerNeoSession\"}}},{\"Sid\":\"LumenLetsNeoValidateTheOptimizationModel\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:DescribeModel\"],\"Resource\":\"arn:*:sagemaker:ap-southeast-1:${AWS::AccountId}:model/*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:CreateCompilationSession\"}}},{\"Sid\":\"LumenStopsItsTrainingJobs\",\"Effect\":\"Allow\",\"Action\":\"sagemaker:StopTrainingJob\",\"Resource\":\"arn:*:sagemaker:*:${AWS::AccountId}:training-job/ai-rec-*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-training-job\"}}},{\"Sid\":\"SageMakerRunsTheOptimizationJobsAndWritesTheirOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:AbortMultipartUpload\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/kernel_tuning_*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/kernel_tuning_*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/speculative_decoding_*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/speculative_decoding_*\"]},{\"Sid\":\"LumenHoldsTheOptimizationOutputToTheJobsPrefix\",\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/*/kernel_tuning_*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/*/speculative_decoding_*\"],\"Condition\":{\"StringNotLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenPublishesTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:AbortMultipartUpload\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"},\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenClearsAnUnfinishedPublish\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucketMultipartUploads\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"},\"StringEquals\":{\"aws:ResourceAccount\":\"${!aws:PrincipalAccount}\"}}},{\"Sid\":\"LumenChecksTheOptimizationPolicies\",\"Effect\":\"Allow\",\"Action\":[\"iam:SimulatePrincipalPolicy\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\",\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}-Pods\",\"arn:aws:iam::${AWS::AccountId}:role/*LumenBenchmarkWeightsRole\"],\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-*\"}}},{\"Sid\":\"LumenReadsTheTrainingQuota\",\"Effect\":\"Allow\",\"Action\":[\"servicequotas:GetServiceQuota\",\"cloudwatch:GetMetricStatistics\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"aws:userid\":\"*:recjob-quota\"}}},{\"Sid\":\"LumenAloneWritesWhatTheCandidatesLoad\",\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:*:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:*:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"],\"Condition\":{\"StringNotLike\":{\"aws:userid\":\"*:recjob-*\"}}}]}",
+      {
+       "ExecutionRoleName": {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "OutputBucket": {
+        "Fn::GetAtt": [
+         "ClusterFacts",
+         "OutputBucket"
+        ]
+       },
+       "OutputKey": {
+        "Fn::GetAtt": [
+         "ClusterFacts",
+         "OutputKey"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  },
+  "PodPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Join": [
+      "-",
+      [
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "Pods"
+      ]
+     ]
+    },
+    "Roles": [
+     {
+      "Ref": "PodsRole"
+     }
+    ],
+    "PolicyDocument": {
+     "Fn::If": [
+      "HasModel3",
+      {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenFetchesTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:aws:s3:::${ModelBucket2}/${ModelKey2}/*\",\"arn:aws:s3:::${ModelBucket3}/${ModelKey3}/*\"]},{\"Sid\":\"LumenListsTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenFetchesTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]},{\"Sid\":\"LumenListsTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}/lumen_load/*\",\"${OutputKey}/*/lumen_load/*\"]}}},{\"Sid\":\"LumenListsTheModel2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenListsTheModel3\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket3}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey3}/*\"]}}},{\"Sid\":\"LumenUsesBucketKeysThroughS3\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"kms:ViaService\":\"s3.*.amazonaws.com\"}}},{\"Sid\":\"LumenPodsNeverWriteWhatTheCandidatesLoad\",\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]}]}",
+        {
+         "OutputBucket": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputBucket"
+          ]
+         },
+         "OutputKey": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "OutputKey"
+          ]
+         },
+         "ModelBucket3": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelBucket3"
+          ]
+         },
+         "ModelKey3": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelKey3"
+          ]
+         },
+         "ModelBucket2": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelBucket2"
+          ]
+         },
+         "ModelKey2": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelKey2"
+          ]
+         },
+         "ModelBucket1": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelBucket1"
+          ]
+         },
+         "ModelKey1": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "ModelKey1"
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "Fn::If": [
+        "HasModel2",
+        {
+         "Fn::Sub": [
+          "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenFetchesTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}/${ModelKey1}/*\",\"arn:aws:s3:::${ModelBucket2}/${ModelKey2}/*\"]},{\"Sid\":\"LumenListsTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenFetchesTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]},{\"Sid\":\"LumenListsTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}/lumen_load/*\",\"${OutputKey}/*/lumen_load/*\"]}}},{\"Sid\":\"LumenListsTheModel2\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket2}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey2}/*\"]}}},{\"Sid\":\"LumenUsesBucketKeysThroughS3\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"kms:ViaService\":\"s3.*.amazonaws.com\"}}},{\"Sid\":\"LumenPodsNeverWriteWhatTheCandidatesLoad\",\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]}]}",
+          {
+           "OutputBucket": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputBucket"
+            ]
+           },
+           "OutputKey": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputKey"
+            ]
+           },
+           "ModelBucket2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket2"
+            ]
+           },
+           "ModelKey2": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey2"
+            ]
+           },
+           "ModelBucket1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket1"
+            ]
+           },
+           "ModelKey1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey1"
+            ]
+           }
+          }
+         ]
+        },
+        {
+         "Fn::Sub": [
+          "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"LumenFetchesTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}/${ModelKey1}/*\"]},{\"Sid\":\"LumenListsTheModel\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${ModelBucket1}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${ModelKey1}/*\"]}}},{\"Sid\":\"LumenFetchesTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]},{\"Sid\":\"LumenListsTheOptimizationOutput\",\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"${OutputKey}/lumen_load/*\",\"${OutputKey}/*/lumen_load/*\"]}}},{\"Sid\":\"LumenUsesBucketKeysThroughS3\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\"],\"Resource\":\"*\",\"Condition\":{\"StringLike\":{\"kms:ViaService\":\"s3.*.amazonaws.com\"}}},{\"Sid\":\"LumenPodsNeverWriteWhatTheCandidatesLoad\",\"Effect\":\"Deny\",\"Action\":[\"s3:PutObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:aws:s3:::${OutputBucket}/${OutputKey}/lumen_load/*\",\"arn:aws:s3:::${OutputBucket}/${OutputKey}/*/lumen_load/*\"]}]}",
+          {
+           "OutputBucket": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputBucket"
+            ]
+           },
+           "OutputKey": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "OutputKey"
+            ]
+           },
+           "ModelBucket1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelBucket1"
+            ]
+           },
+           "ModelKey1": {
+            "Fn::GetAtt": [
+             "ClusterFacts",
+             "ModelKey1"
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "CallerPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Join": [
+      "-",
+      [
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecExecution-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "Caller"
+      ]
+     ]
+    },
+    "Path": "/",
+    "Roles": {
+     "Fn::If": [
+      "HasCallerRoles",
+      {
+       "Ref": "CallerRoleNames"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    },
+    "PolicyDocument": {
+     "Fn::If": [
+      "UsesTrainingPlans",
+      {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"CallerUsesLumen\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateAIRecommendationJob\",\"sagemaker:DescribeAIRecommendationJob\",\"sagemaker:ListAIRecommendationJobs\",\"sagemaker:StopAIRecommendationJob\",\"sagemaker:DeleteAIRecommendationJob\",\"sagemaker:CreateAIWorkloadConfig\",\"sagemaker:DescribeAIWorkloadConfig\",\"sagemaker:ListAIWorkloadConfigs\",\"sagemaker:DeleteAIWorkloadConfig\"],\"Resource\":\"*\"},{\"Sid\":\"CallerPassesTheExecutionRole\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"}}},{\"Sid\":\"LumenChangesTheClusterAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:UpdateCluster\",\"sagemaker:BatchAddClusterNodes\",\"sagemaker:BatchDeleteClusterNodes\"],\"Resource\":[\"${ClusterArn}\"],\"Condition\":{\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenUsesThePlansAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:UpdateCluster\"],\"Resource\":[\"arn:aws:sagemaker:ap-southeast-1:${AWS::AccountId}:training-plan/*\"],\"Condition\":{\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenReadsTheEksClusterAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:DescribeCluster\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:cluster/${EksClusterName}\"]},{\"Sid\":\"LumenPassesTheNodeRoleAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"${NodeRoleArns}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenCreatesTheAccessEntryAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:CreateAccessEntry\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:cluster/${EksClusterName}\"],\"Condition\":{\"StringEquals\":{\"eks:accessEntryType\":\"STANDARD\"},\"ForAllValues:StringEquals\":{\"eks:kubernetesGroups\":[\"sagemaker-lumen-node-readers\"]},\"ArnEquals\":{\"eks:principalArn\":\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"},\"Null\":{\"eks:username\":\"true\"},\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenTagsTheAccessEntryAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:TagResource\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*/role/${AWS::AccountId}/${ExecutionRoleName}/*\"],\"Condition\":{\"Bool\":{\"aws:ViaAWSService\":\"true\"}}}]}",
+        {
+         "NodeRoleArns": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "NodeRoleArns"
+          ]
+         },
+         "ExecutionRoleName": {
+          "Fn::Join": [
+           "",
+           [
+            "AIRecExecution-",
+            {
+             "Fn::Select": [
+              2,
+              {
+               "Fn::Split": [
+                "/",
+                {
+                 "Ref": "AWS::StackId"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          ]
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"CallerUsesLumen\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:CreateAIRecommendationJob\",\"sagemaker:DescribeAIRecommendationJob\",\"sagemaker:ListAIRecommendationJobs\",\"sagemaker:StopAIRecommendationJob\",\"sagemaker:DeleteAIRecommendationJob\",\"sagemaker:CreateAIWorkloadConfig\",\"sagemaker:DescribeAIWorkloadConfig\",\"sagemaker:ListAIWorkloadConfigs\",\"sagemaker:DeleteAIWorkloadConfig\"],\"Resource\":\"*\"},{\"Sid\":\"CallerPassesTheExecutionRole\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"}}},{\"Sid\":\"LumenChangesTheClusterAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"sagemaker:UpdateCluster\",\"sagemaker:BatchAddClusterNodes\",\"sagemaker:BatchDeleteClusterNodes\"],\"Resource\":[\"${ClusterArn}\"],\"Condition\":{\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenReadsTheEksClusterAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:DescribeCluster\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:cluster/${EksClusterName}\"]},{\"Sid\":\"LumenPassesTheNodeRoleAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"iam:PassRole\"],\"Resource\":[\"${NodeRoleArns}\"],\"Condition\":{\"StringEquals\":{\"iam:PassedToService\":\"sagemaker.amazonaws.com\"},\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenCreatesTheAccessEntryAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:CreateAccessEntry\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:cluster/${EksClusterName}\"],\"Condition\":{\"StringEquals\":{\"eks:accessEntryType\":\"STANDARD\"},\"ForAllValues:StringEquals\":{\"eks:kubernetesGroups\":[\"sagemaker-lumen-node-readers\"]},\"ArnEquals\":{\"eks:principalArn\":\"arn:aws:iam::${AWS::AccountId}:role/${ExecutionRoleName}\"},\"Null\":{\"eks:username\":\"true\"},\"Bool\":{\"aws:ViaAWSService\":\"true\"}}},{\"Sid\":\"LumenTagsTheAccessEntryAsTheCaller\",\"Effect\":\"Allow\",\"Action\":[\"eks:TagResource\"],\"Resource\":[\"arn:aws:eks:ap-southeast-1:${AWS::AccountId}:access-entry/*/role/${AWS::AccountId}/${ExecutionRoleName}/*\"],\"Condition\":{\"Bool\":{\"aws:ViaAWSService\":\"true\"}}}]}",
+        {
+         "NodeRoleArns": {
+          "Fn::GetAtt": [
+           "ClusterFacts",
+           "NodeRoleArns"
+          ]
+         },
+         "ExecutionRoleName": {
+          "Fn::Join": [
+           "",
+           [
+            "AIRecExecution-",
+            {
+             "Fn::Select": [
+              2,
+              {
+               "Fn::Split": [
+                "/",
+                {
+                 "Ref": "AWS::StackId"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "LoadGeneratorSecurityGroup": {
+   "Type": "AWS::EC2::SecurityGroup",
+   "Condition": "CreatesLoadGeneratorGroup",
+   "DeletionPolicy": "RetainExceptOnCreate",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "GroupName": {
+     "Fn::Join": [
+      "-",
+      [
+       "lumen-load-generator",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "GroupDescription": "Lumen load generator",
+    "VpcId": {
+     "Fn::GetAtt": [
+      "ClusterFacts",
+      "VpcId"
+     ]
+    },
+    "SecurityGroupEgress": [
+     {
+      "IpProtocol": "tcp",
+      "FromPort": 443,
+      "ToPort": 443,
+      "CidrIp": "0.0.0.0/0",
+      "Description": "HTTPS: S3, the Hugging Face Hub, AWS endpoints"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "lumen:load-generator",
+      "Value": "true"
+     }
+    ]
+   }
+  },
+  "LoadGeneratorRulesRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecNetwork-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       },
+       "Action": "sts:AssumeRole"
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "Function",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "ReadsTheRules",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:DescribeSecurityGroupRules",
+          "ec2:DescribeSecurityGroups"
+         ],
+         "Resource": "*"
+        },
+        {
+         "Sid": "OpensAndClosesThePortOnTheTwoGroups",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:AuthorizeSecurityGroupEgress",
+          "ec2:AuthorizeSecurityGroupIngress",
+          "ec2:RevokeSecurityGroupEgress",
+          "ec2:RevokeSecurityGroupIngress"
+         ],
+         "Resource": [
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${Group}",
+            {
+             "Group": {
+              "Fn::If": [
+               "CreatesLoadGeneratorGroup",
+               {
+                "Ref": "LoadGeneratorSecurityGroup"
+               },
+               {
+                "Ref": "LoadGeneratorSecurityGroupId"
+               }
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": [
+            "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${Group}",
+            {
+             "Group": {
+              "Fn::GetAtt": [
+               "ClusterFacts",
+               "NodeSecurityGroupId"
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group-rule/*"
+          }
+         ]
+        },
+        {
+         "Sid": "TagsTheRulesItMakes",
+         "Effect": "Allow",
+         "Action": "ec2:CreateTags",
+         "Resource": {
+          "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group-rule/*"
+         },
+         "Condition": {
+          "StringEquals": {
+           "ec2:CreateAction": [
+            "AuthorizeSecurityGroupEgress",
+            "AuthorizeSecurityGroupIngress"
+           ]
+          },
+          "ForAllValues:StringEquals": {
+           "aws:TagKeys": [
+            "airec:onboarding-rule"
+           ]
+          }
+         }
+        },
+        {
+         "Sid": "TagsWhoHoldsThePort",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:CreateTags",
+          "ec2:DeleteTags"
+         ],
+         "Resource": {
+          "Fn::Sub": [
+           "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${Group}",
+           {
+            "Group": {
+             "Fn::If": [
+              "CreatesLoadGeneratorGroup",
+              {
+               "Ref": "LoadGeneratorSecurityGroup"
+              },
+              {
+               "Ref": "LoadGeneratorSecurityGroupId"
+              }
+             ]
+            }
+           }
+          ]
+         },
+         "Condition": {
+          "ForAllValues:StringLike": {
+           "aws:TagKeys": [
+            "airec:onboarding-holder:*"
+           ]
+          }
+         }
+        },
+        {
+         "Sid": "WritesItsOwnLogs",
+         "Effect": "Allow",
+         "Action": [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+         ],
+         "Resource": [
+          {
+           "Fn::Join": [
+            "",
+            [
+             "arn:",
+             {
+              "Ref": "AWS::Partition"
+             },
+             ":logs:",
+             {
+              "Ref": "AWS::Region"
+             },
+             ":",
+             {
+              "Ref": "AWS::AccountId"
+             },
+             ":log-group:/aws/lambda/",
+             "AIRecNetwork-",
+             {
+              "Fn::Select": [
+               2,
+               {
+                "Fn::Split": [
+                 "/",
+                 {
+                  "Ref": "AWS::StackId"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           ]
+          },
+          {
+           "Fn::Join": [
+            "",
+            [
+             {
+              "Fn::Join": [
+               "",
+               [
+                "arn:",
+                {
+                 "Ref": "AWS::Partition"
+                },
+                ":logs:",
+                {
+                 "Ref": "AWS::Region"
+                },
+                ":",
+                {
+                 "Ref": "AWS::AccountId"
+                },
+                ":log-group:/aws/lambda/",
+                "AIRecNetwork-",
+                {
+                 "Fn::Select": [
+                  2,
+                  {
+                   "Fn::Split": [
+                    "/",
+                    {
+                     "Ref": "AWS::StackId"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              ]
+             },
+             ":*"
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    }
+   }
+  },
+  "LoadGeneratorRulesFunction": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecNetwork-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "Runtime": "python3.12",
+    "Handler": "index.handler",
+    "Timeout": 60,
+    "MemorySize": 512,
+    "Role": {
+     "Fn::GetAtt": [
+      "LoadGeneratorRulesRole",
+      "Arn"
+     ]
+    },
+    "Code": {
+     "ZipFile": "\"\"\"Opens the candidate port from the load generator's group to the cluster's nodes, and closes it\nwhen the last stack that needs it is deleted.\n\nTwo rules: egress on the load generator's group to the nodes' group, and ingress on the nodes'\ngroup from the load generator's. Every stack on a cluster asks for the same two, since the VPC\nhas one load generator's group and the cluster one node group. A CloudFormation rule resource\ntakes a rule that already exists as its own and revokes it on Delete, so deleting one stack\nclosed the port for every other. This function shares each rule instead.\n\nWho holds the pair is recorded on the load generator's group, not on the rules: one tag per\nstack, ``HOLDER_TAG_PREFIX<node group>:<stack id>``. The group outlives a revoked rule, so its\ntags still show a holder that arrived while a rule was being revoked.\n\n- A Create or an Update first tags the group as a holder. Then it authorizes each rule that is\n  absent, tagged ``CREATED_TAG`` as one an onboarding stack made. A rule that exists, the\n  customer's or another stack's, is left as it is.\n- A Delete removes the stack's holder tag. When no holder of the pair is left, it revokes each\n  rule tagged ``CREATED_TAG``. A rule the customer made stays. It then reads the holders again\n  and authorizes the rules again if one appeared.\n\nEC2's describe calls are eventually consistent. A holder read never counts this stack's own tag,\nwhich a read just after its delete may still show. The second read waits ``RECHECK_SECONDS``,\nso a Create's tag written during the revoke is seen. A tag that takes longer than that to show\nis not covered, so the port can stay closed for that stack until its next Update.\n\nThat order closes the race between one stack's last Delete and another's Create. If the Create\ntags the group before the Delete's first read, the Delete revokes nothing. If it tags between\nthe two reads, the Delete authorizes the rules again. If it tags after the second read, its\nown check runs after the revoke and authorizes them. Two Deletes that run together can each see\nthe other's tag and leave the rules behind. That leaves the port open between the two groups,\nas it was while the stacks ran.\n\nThe Physical ID names the two groups. A Delete reads them from it, never from the event. A\nCreate that fails after it held anything still returns that Physical ID, so the rollback's\nDelete releases it. An Update to other groups that fails releases the new pair itself and keeps\nthe old Physical ID. A Physical ID that is not this function's (a refused Create's) touches\nnothing.\n\"\"\"\n\nimport os\nimport time\n\nimport boto3\nfrom botocore.exceptions import ClientError\n\nREGION = os.environ.get(\"AWS_REGION\", \"\")\n#: How long the last holder's Delete waits before it reads the holders again.\nRECHECK_SECONDS = 5\nPORT = 8000\nPID = \"airec-load-generator-rules\"\nREFUSED_PID = \"airec-load-generator-rules-refused\"\nCREATED_TAG = \"airec:onboarding-rule\"\nHOLDER_TAG_PREFIX = \"airec:onboarding-holder:\"\nEGRESS_DESCRIPTION = \"AI recommendation load generator to the candidates on this cluster\"\nINGRESS_DESCRIPTION = \"AI recommendation load generator\"\nEVENT_PROPERTIES = [\"ServiceToken\", \"ServiceTimeout\", \"LoadGeneratorGroupId\", \"NodeGroupId\"]\nGROUP_GONE = (\"InvalidGroup.NotFound\", \"InvalidGroupId.NotFound\")\n\n\nclass Failed(Exception):\n    \"\"\"A failure that still answers with ``pid``, so CloudFormation sends that one its Delete.\"\"\"\n\n    def __init__(self, pid, error):\n        super().__init__(str(error))\n        self.pid = pid\n\n\ndef holder_prefix(nodes):\n    return f\"{HOLDER_TAG_PREFIX}{nodes}:\"\n\n\ndef holder_key(event, nodes):\n    \"\"\"This stack's holder tag for the pair: the node group and the last part of the stack id,\n    which is unique per stack.\"\"\"\n    return holder_prefix(nodes) + event[\"StackId\"].split(\"/\")[-1]\n\n\ndef holders(ec2, generator, nodes):\n    \"\"\"The holder tags of the pair on the load generator's group. None when the group is gone.\"\"\"\n    try:\n        groups = ec2.describe_security_groups(GroupIds=[generator])[\"SecurityGroups\"]\n    except ClientError as error:\n        if error.response[\"Error\"][\"Code\"] in GROUP_GONE:\n            return None\n        raise\n    tags = [t[\"Key\"] for g in groups for t in g.get(\"Tags\") or []]\n    return {k for k in tags if k.startswith(holder_prefix(nodes))}\n\n\ndef find(ec2, group, other, egress):\n    \"\"\"The rule on ``group`` for TCP ``PORT`` to or from ``other``, or None.\"\"\"\n    try:\n        rules = ec2.describe_security_group_rules(\n            Filters=[{\"Name\": \"group-id\", \"Values\": [group]}]\n        )[\"SecurityGroupRules\"]\n    except ClientError as error:\n        if error.response[\"Error\"][\"Code\"] in GROUP_GONE:\n            return None\n        raise\n    for rule in rules:\n        if (\n            rule.get(\"IsEgress\") == egress\n            and rule.get(\"IpProtocol\") in (\"tcp\", \"6\")\n            and rule.get(\"FromPort\") == PORT\n            and rule.get(\"ToPort\") == PORT\n            and (rule.get(\"ReferencedGroupInfo\") or {}).get(\"GroupId\") == other\n        ):\n            return rule\n    return None\n\n\ndef permission(other, description):\n    return [\n        {\n            \"IpProtocol\": \"tcp\",\n            \"FromPort\": PORT,\n            \"ToPort\": PORT,\n            \"UserIdGroupPairs\": [{\"GroupId\": other, \"Description\": description}],\n        }\n    ]\n\n\ndef ensure(ec2, group, other, egress):\n    \"\"\"Authorize the rule when it is absent, tagged as one an onboarding stack made.\"\"\"\n    if find(ec2, group, other, egress) is not None:\n        return\n    authorize = ec2.authorize_security_group_egress if egress else ec2.authorize_security_group_ingress\n    try:\n        authorize(\n            GroupId=group,\n            IpPermissions=permission(other, EGRESS_DESCRIPTION if egress else INGRESS_DESCRIPTION),\n            TagSpecifications=[\n                {\"ResourceType\": \"security-group-rule\", \"Tags\": [{\"Key\": CREATED_TAG, \"Value\": \"true\"}]}\n            ],\n        )\n    except ClientError as error:\n        # Another stack authorized it meanwhile.\n        if error.response[\"Error\"][\"Code\"] != \"InvalidPermission.Duplicate\":\n            raise\n\n\ndef revoke_created(ec2, group, other, egress):\n    \"\"\"Revoke the rule when an onboarding stack made it.\"\"\"\n    rule = find(ec2, group, other, egress)\n    if rule is None or CREATED_TAG not in {t[\"Key\"] for t in rule.get(\"Tags\") or []}:\n        return\n    revoke = ec2.revoke_security_group_egress if egress else ec2.revoke_security_group_ingress\n    try:\n        revoke(GroupId=group, SecurityGroupRuleIds=[rule[\"SecurityGroupRuleId\"]])\n    except ClientError as error:\n        if error.response[\"Error\"][\"Code\"] not in (\n            \"InvalidPermission.NotFound\",\n            \"InvalidSecurityGroupRuleId.NotFound\",\n        ):\n            raise\n\n\ndef hold(ec2, generator, nodes, key):\n    ec2.create_tags(Resources=[generator], Tags=[{\"Key\": key, \"Value\": \"true\"}])\n    ensure(ec2, generator, nodes, True)\n    ensure(ec2, nodes, generator, False)\n\n\ndef release(ec2, generator, nodes, key):\n    try:\n        ec2.delete_tags(Resources=[generator], Tags=[{\"Key\": key}])\n    except ClientError as error:\n        if error.response[\"Error\"][\"Code\"] in GROUP_GONE:\n            return\n        raise\n    # EC2's describe calls are eventually consistent. A read just after the delete may still\n    # show this stack's own tag, so it never counts.\n    if (holders(ec2, generator, nodes) or set()) - {key}:\n        return\n    revoke_created(ec2, generator, nodes, True)\n    revoke_created(ec2, nodes, generator, False)\n    # A stack that tagged the group while the rules were being revoked holds them again. The\n    # second read waits RECHECK_SECONDS so that a tag written just before it is seen.\n    time.sleep(RECHECK_SECONDS)\n    if (holders(ec2, generator, nodes) or set()) - {key}:\n        ensure(ec2, generator, nodes, True)\n        ensure(ec2, nodes, generator, False)\n\n\ndef physical_id(generator, nodes):\n    return f\"{PID}/{generator}/{nodes}/shared\"\n\n\ndef groups_of(pid):\n    \"\"\"The two groups a Physical ID of this function names, or None.\"\"\"\n    parts = pid.split(\"/\")\n    if len(parts) != 4 or parts[0] != PID or not all(p.startswith(\"sg-\") for p in parts[1:3]):\n        return None\n    return parts[1], parts[2]\n\n\ndef reconcile(event, ec2):\n    \"\"\"The Physical ID once the event is done. Raises ``Failed`` with the Physical ID to answer.\"\"\"\n    current = event.get(\"PhysicalResourceId\") or REFUSED_PID\n    if event[\"RequestType\"] == \"Delete\":\n        named = groups_of(current)\n        if named:\n            release(ec2, *named, holder_key(event, named[1]))\n        return current\n    props = event[\"ResourceProperties\"]\n    extra = sorted(set(props) - set(EVENT_PROPERTIES))\n    if extra:\n        raise Failed(current, f\"the event carries {', '.join(extra)}, which this function does not take\")\n    generator, nodes = props[\"LoadGeneratorGroupId\"], props[\"NodeGroupId\"]\n    for group in (generator, nodes):\n        if not group.startswith(\"sg-\"):\n            raise Failed(current, f\"{group!r} is not a security group id\")\n    key = holder_key(event, nodes)\n    old = groups_of(current) if event[\"RequestType\"] == \"Update\" else None\n    if old == (generator, nodes):\n        try:\n            hold(ec2, generator, nodes, key)\n        except Exception as error:\n            raise Failed(current, error) from error\n        return current\n    new = physical_id(generator, nodes)\n    try:\n        hold(ec2, generator, nodes, key)\n    except Exception as error:\n        if event[\"RequestType\"] == \"Create\":\n            # The rollback's Delete releases whatever this Create held.\n            raise Failed(new, error) from error\n        try:\n            release(ec2, generator, nodes, key)\n        except Exception:  # noqa: S110 - the Update's own error is the one to report\n            pass\n        raise Failed(current, error) from error\n    # An Update to other groups returns another Physical ID, so CloudFormation then sends the\n    # old one a Delete, which releases the old pair.\n    return new\n\n\ndef handler(event, context):\n    import cfnresponse\n\n    pid = event.get(\"PhysicalResourceId\") or REFUSED_PID\n    status, reason = cfnresponse.SUCCESS, None\n    try:\n        pid = reconcile(event, boto3.client(\"ec2\", region_name=REGION))\n    except Failed as error:\n        pid, status, reason = error.pid, cfnresponse.FAILED, str(error)[:1000]\n    except Exception as error:\n        status, reason = cfnresponse.FAILED, str(error)[:1000]\n    cfnresponse.send(event, context, status, {}, pid, reason=reason)\n"
+    }
+   },
+   "DependsOn": [
+    "ClusterFacts",
+    "LoadGeneratorRulesLogGroup"
+   ]
+  },
+  "LoadGeneratorRules": {
+   "Type": "Custom::AIRecLoadGeneratorRules",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "LoadGeneratorRulesFunction",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": 600,
+    "LoadGeneratorGroupId": {
+     "Fn::If": [
+      "CreatesLoadGeneratorGroup",
+      {
+       "Ref": "LoadGeneratorSecurityGroup"
+      },
+      {
+       "Ref": "LoadGeneratorSecurityGroupId"
+      }
+     ]
+    },
+    "NodeGroupId": {
+     "Fn::GetAtt": [
+      "ClusterFacts",
+      "NodeSecurityGroupId"
+     ]
+    }
+   }
+  },
+  "RbacRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecRbac-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       },
+       "Action": "sts:AssumeRole"
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "Function",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "DescribesTheEksCluster",
+         "Effect": "Allow",
+         "Action": "eks:DescribeCluster",
+         "Resource": {
+          "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EksClusterName}"
+         }
+        },
+        {
+         "Sid": "WritesItsOwnLogs",
+         "Effect": "Allow",
+         "Action": [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+         ],
+         "Resource": [
+          {
+           "Fn::Join": [
+            "",
+            [
+             "arn:",
+             {
+              "Ref": "AWS::Partition"
+             },
+             ":logs:",
+             {
+              "Ref": "AWS::Region"
+             },
+             ":",
+             {
+              "Ref": "AWS::AccountId"
+             },
+             ":log-group:/aws/lambda/",
+             "AIRecRbac-",
+             {
+              "Fn::Select": [
+               2,
+               {
+                "Fn::Split": [
+                 "/",
+                 {
+                  "Ref": "AWS::StackId"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           ]
+          },
+          {
+           "Fn::Join": [
+            "",
+            [
+             {
+              "Fn::Join": [
+               "",
+               [
+                "arn:",
+                {
+                 "Ref": "AWS::Partition"
+                },
+                ":logs:",
+                {
+                 "Ref": "AWS::Region"
+                },
+                ":",
+                {
+                 "Ref": "AWS::AccountId"
+                },
+                ":log-group:/aws/lambda/",
+                "AIRecRbac-",
+                {
+                 "Fn::Select": [
+                  2,
+                  {
+                   "Fn::Split": [
+                    "/",
+                    {
+                     "Ref": "AWS::StackId"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              ]
+             },
+             ":*"
+            ]
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "PermissionsBoundary": {
+     "Fn::If": [
+      "HasPermissionsBoundary",
+      {
+       "Ref": "PermissionsBoundaryArn"
+      },
+      {
+       "Ref": "AWS::NoValue"
+      }
+     ]
+    }
+   },
+   "DependsOn": [
+    "ClusterFacts"
+   ]
+  },
+  "RbacFunction": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "FunctionName": {
+     "Fn::Join": [
+      "",
+      [
+       "AIRecRbac-",
+       {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Split": [
+           "/",
+           {
+            "Ref": "AWS::StackId"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     ]
+    },
+    "Runtime": "python3.12",
+    "Handler": "index.handler",
+    "Timeout": 300,
+    "MemorySize": 512,
+    "Role": {
+     "Fn::GetAtt": [
+      "RbacRole",
+      "Arn"
+     ]
+    },
+    "Code": {
+     "ZipFile": "\"\"\"Applies the service's RBAC objects to the one EKS cluster, and removes them on Delete.\n\nThe code is the same for every stack, so nothing a stack differs by is in it. What is applied\nis pinned this way instead:\n\n- The objects are the manifest render (``onboarding.onboarding_manifests``), rendered into this\n  code as ``OBJECTS`` with ``NAMESPACE_PLACEHOLDER`` for the namespace. The function applies\n  those objects and no others.\n- The namespace and the cluster are the only values substituted. Both come from the function's\n  environment (``AIREC_NAMESPACE``, ``AIREC_EKS_CLUSTER_NAME``), which CloudFormation sets from\n  the stack's parameters. The namespace is held to the manifest render's own rules.\n- The event carries nothing the function reads. A property beyond ``ServiceToken``,\n  ``ServiceTimeout`` and ``Revision`` is refused. ``Revision`` is read by nothing: it changes when the objects or the\n  namespace do, which is what makes CloudFormation send an Update.\n\nThe same function is the stack's delete guard (``Custom::AIRecDeleteGuard``, told apart by the\nevent's ``ResourceType``). CloudFormation deletes a resource only after everything that depends\non it, and the guard depends on every other resource, so its Delete runs FIRST. A Delete runs\nthe same ``busy()`` check the RBAC objects' own Delete does, and a failure there stops the stack\nbefore the execution role, whose cleanup session releases a leaked benchmark node, or anything\nelse is deleted. Create and Update touch nothing. The check is one read at one instant. A job\nthat holds neither a pod nor a node then, or one that provisions a node between the check and\nthe role's deletion, is not seen. So stop the cluster's recommendation jobs before deleting the stack.\n\nSo whoever invokes the function, with whatever event, can only have it apply the manifest in\nthe namespace the stack was launched with, or prune the service's objects there. A Delete whose\nPhysical ID names another namespace touches nothing. Its role can only describe the one EKS\ncluster. Its access entry is the stack's own, on that cluster. It is cluster-admin for the life\nof the stack: whoever can change this function's code or pass its role is cluster-admin there\ntoo (CPS ADR-039).\n\nThe node-borrower objects (``BORROWER_OBJECTS``) are applied only with ``AIREC_NODE_BORROW``, and\nonly on an API server that serves ValidatingAdmissionPolicy; on one that does not, the opt-in is\nreported unavailable through the resource's ``NodeBorrow`` attribute and the rest applies.\n\nCreate and Update create the namespace when it is absent, except with task governance on\n(``AIREC_TASK_GOVERNANCE``), where it is the team's and a missing one is refused. They\nserver-side apply every object, and\ndelete the service's objects of those kinds that the render no longer has. Delete keeps the namespace,\nand fails while a recommendation job's pod is in the namespace, a benchmark node is on the\ncluster or a node carries the label of a borrowed node whose restore is still owed. A Create is refused in a namespace that already holds the service's Role. A cluster that no\nlonger exists holds nothing, so its Delete succeeds; any other error fails.\n\"\"\"\n\nimport base64\nimport json\nimport os\nimport re\nimport ssl\nimport time\nimport urllib.error\nimport urllib.parse\nimport urllib.request\n\nimport boto3\n\nREGION = os.environ.get(\"AWS_REGION\", \"\")\nCLUSTER = os.environ.get(\"AIREC_EKS_CLUSTER_NAME\", \"\")\nNAMESPACE = os.environ.get(\"AIREC_NAMESPACE\", \"\")\n#: With task governance on, the namespace is the team's, which task governance creates. The\n#: function then never creates it.\nTASK_GOVERNANCE = os.environ.get(\"AIREC_TASK_GOVERNANCE\", \"\") == \"true\"\n#: The node-borrower opt-in (``NodeBorrow``): the borrower ClusterRole and its binding, and the\n#: ValidatingAdmissionPolicy and its binding that bound it (``BORROWER_OBJECTS``), are applied\n#: only with it. Without it, any already applied stay until the stack's Delete, as the reader's\n#: cluster-scoped pair does: an Update deletes no cluster-scoped object another stack may need.\nNODE_BORROW = os.environ.get(\"AIREC_NODE_BORROW\", \"\") == \"true\"\nOBJECTS = [{'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'Role',\n  'metadata': {'name': 'sagemaker-lumen-reach',\n               'namespace': '__NAMESPACE__',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'rules': [{'apiGroups': ['apps'],\n             'resources': ['deployments'],\n             'verbs': ['create', 'patch', 'get', 'delete']},\n            {'apiGroups': [''],\n             'resources': ['services'],\n             'verbs': ['create', 'patch', 'delete']},\n            {'apiGroups': ['discovery.k8s.io'],\n             'resources': ['endpointslices'],\n             'verbs': ['list']},\n            {'apiGroups': [''], 'resources': ['events'], 'verbs': ['list']},\n            {'apiGroups': ['kueue.x-k8s.io'], 'resources': ['localqueues'], 'verbs': ['get']}]},\n {'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'RoleBinding',\n  'metadata': {'name': 'sagemaker-lumen-reach',\n               'namespace': '__NAMESPACE__',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'roleRef': {'apiGroup': 'rbac.authorization.k8s.io',\n              'kind': 'Role',\n              'name': 'sagemaker-lumen-reach'},\n  'subjects': [{'kind': 'Group',\n                'apiGroup': 'rbac.authorization.k8s.io',\n                'name': 'sagemaker-lumen-node-readers'}]},\n {'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'ClusterRole',\n  'metadata': {'name': 'sagemaker-lumen-node-reader',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'rules': [{'apiGroups': [''], 'resources': ['nodes'], 'verbs': ['get', 'list']},\n            {'apiGroups': [''], 'resources': ['pods'], 'verbs': ['list']},\n            {'apiGroups': ['scheduling.k8s.io'],\n             'resources': ['priorityclasses'],\n             'verbs': ['get']},\n            {'apiGroups': ['kueue.x-k8s.io'],\n             'resources': ['workloadpriorityclasses'],\n             'verbs': ['get']}]},\n {'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'ClusterRoleBinding',\n  'metadata': {'name': 'sagemaker-lumen-node-reader',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'roleRef': {'apiGroup': 'rbac.authorization.k8s.io',\n              'kind': 'ClusterRole',\n              'name': 'sagemaker-lumen-node-reader'},\n  'subjects': [{'kind': 'Group',\n                'apiGroup': 'rbac.authorization.k8s.io',\n                'name': 'sagemaker-lumen-node-readers'}]},\n {'apiVersion': 'admissionregistration.k8s.io/v1',\n  'kind': 'ValidatingAdmissionPolicy',\n  'metadata': {'name': 'sagemaker-lumen-node-borrower',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'spec': {'failurePolicy': 'Fail',\n           'matchConstraints': {'resourceRules': [{'apiGroups': [''],\n                                                   'apiVersions': ['v1'],\n                                                   'operations': ['UPDATE'],\n                                                   'resources': ['nodes']}]},\n           'matchConditions': [{'name': 'borrower-group',\n                                'expression': 'request.userInfo.groups.exists(g, g == '\n                                              \"'sagemaker-lumen-node-readers')\"}],\n           'variables': [{'name': 'newLabels',\n                          'expression': 'object.metadata.?labels.orValue({})'},\n                         {'name': 'oldLabels',\n                          'expression': 'oldObject.metadata.?labels.orValue({})'},\n                         {'name': 'newTaints',\n                          'expression': 'object.spec.?taints.orValue([]).filter(t, t.key != '\n                                        \"'lumen.sagemaker.aws/benchmark')\"},\n                         {'name': 'oldTaints',\n                          'expression': 'oldObject.spec.?taints.orValue([]).filter(t, t.key != '\n                                        \"'lumen.sagemaker.aws/benchmark')\"}],\n           'validations': [{'expression': 'variables.newLabels.all(k, k == '\n                                          \"'lumen.sagemaker.aws/run' || (k in \"\n                                          'variables.oldLabels && variables.oldLabels[k] == '\n                                          'variables.newLabels[k])) && '\n                                          'variables.oldLabels.all(k, k == '\n                                          \"'lumen.sagemaker.aws/run' || k in \"\n                                          'variables.newLabels)',\n                            'message': 'borrowers may change only the label '\n                                       'lumen.sagemaker.aws/run'},\n                           {'expression': 'variables.newTaints == variables.oldTaints',\n                            'message': 'borrowers may change only the taint '\n                                       'lumen.sagemaker.aws/benchmark'},\n                           {'expression': 'object.spec.?taints.orValue([]).all(t, t.key != '\n                                          \"'lumen.sagemaker.aws/benchmark' || (t.value == \"\n                                          \"'true' && t.effect == 'NoSchedule'))\",\n                            'message': 'the benchmark taint must be true:NoSchedule'},\n                           {'expression': 'object.metadata.?annotations.orValue({}) == '\n                                          'oldObject.metadata.?annotations.orValue({}) && '\n                                          'object.spec.?unschedulable.orValue(false) == '\n                                          'oldObject.spec.?unschedulable.orValue(false)',\n                            'message': 'borrowers may not change node annotations or cordon '\n                                       'state'},\n                           {'expression': 'object.metadata.?finalizers.orValue([]) == '\n                                          'oldObject.metadata.?finalizers.orValue([]) && '\n                                          'object.metadata.?ownerReferences.orValue([]) == '\n                                          'oldObject.metadata.?ownerReferences.orValue([])',\n                            'message': 'borrowers may not change node finalizers or owner '\n                                       'references'},\n                           {'expression': \"object.spec.?podCIDR.orValue('') == \"\n                                          \"oldObject.spec.?podCIDR.orValue('') && \"\n                                          'object.spec.?podCIDRs.orValue([]) == '\n                                          'oldObject.spec.?podCIDRs.orValue([]) && '\n                                          \"object.spec.?providerID.orValue('') == \"\n                                          \"oldObject.spec.?providerID.orValue('') && \"\n                                          \"object.spec.?externalID.orValue('') == \"\n                                          \"oldObject.spec.?externalID.orValue('') && \"\n                                          'object.spec.?configSource == '\n                                          'oldObject.spec.?configSource',\n                            'message': 'borrowers may change no node spec field but the '\n                                       'benchmark taint'},\n                           {'expression': \"'sagemaker.amazonaws.com/instance-group-name' in \"\n                                          'variables.oldLabels && '\n                                          \"!variables.oldLabels['sagemaker.amazonaws.com/instance-group-name'].startsWith('lumen-bench-')\",\n                            'message': 'borrowers may change only a node of a customer '\n                                       'instance group, never one of a lumen-bench- group'},\n                           {'expression': 'oldObject.spec.?taints.orValue([]).exists(t, t.key '\n                                          \"== 'lumen.sagemaker.aws/benchmark') || \"\n                                          '!object.spec.?taints.orValue([]).exists(t, t.key == '\n                                          \"'lumen.sagemaker.aws/benchmark') || \"\n                                          \"('lumen.sagemaker.aws/run' in variables.newLabels \"\n                                          '&& '\n                                          \"variables.newLabels['lumen.sagemaker.aws/run'].matches('^[0-9a-f]{8}$'))\",\n                            'message': 'the benchmark taint may be added only with the label '\n                                       'lumen.sagemaker.aws/run set to a run token'},\n                           {'expression': '!oldObject.spec.?taints.orValue([]).exists(t, t.key '\n                                          \"== 'lumen.sagemaker.aws/benchmark') || \"\n                                          'object.spec.?taints.orValue([]).exists(t, t.key == '\n                                          \"'lumen.sagemaker.aws/benchmark') || \"\n                                          \"'lumen.sagemaker.aws/run' in variables.oldLabels\",\n                            'message': 'borrowers may remove the benchmark taint only from a '\n                                       'node carrying the label lumen.sagemaker.aws/run'}]}},\n {'apiVersion': 'admissionregistration.k8s.io/v1',\n  'kind': 'ValidatingAdmissionPolicyBinding',\n  'metadata': {'name': 'sagemaker-lumen-node-borrower',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'spec': {'policyName': 'sagemaker-lumen-node-borrower', 'validationActions': ['Deny']}},\n {'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'ClusterRole',\n  'metadata': {'name': 'sagemaker-lumen-node-borrower',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'rules': [{'apiGroups': [''], 'resources': ['nodes'], 'verbs': ['get', 'patch']}]},\n {'apiVersion': 'rbac.authorization.k8s.io/v1',\n  'kind': 'ClusterRoleBinding',\n  'metadata': {'name': 'sagemaker-lumen-node-borrower',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'roleRef': {'apiGroup': 'rbac.authorization.k8s.io',\n              'kind': 'ClusterRole',\n              'name': 'sagemaker-lumen-node-borrower'},\n  'subjects': [{'kind': 'Group',\n                'apiGroup': 'rbac.authorization.k8s.io',\n                'name': 'sagemaker-lumen-node-readers'}]},\n {'apiVersion': 'v1',\n  'kind': 'ServiceAccount',\n  'metadata': {'name': 'lumen-benchmark',\n               'namespace': '__NAMESPACE__',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}}},\n {'apiVersion': 'scheduling.k8s.io/v1',\n  'kind': 'PriorityClass',\n  'metadata': {'name': 'sagemaker-lumen-never-preempt',\n               'labels': {'app.kubernetes.io/managed-by': 'sagemaker-lumen'}},\n  'value': 0,\n  'preemptionPolicy': 'Never',\n  'globalDefault': False,\n  'description': 'Zero-priority, non-preempting class for SageMaker Lumen benchmark '\n                 'candidates. A pod in this class can never evict another workload.'}]\n#: ``[kind, name]`` of each object in ``OBJECTS`` that only the opt-in applies.\nBORROWER_OBJECTS = [['ValidatingAdmissionPolicy', 'sagemaker-lumen-node-borrower'],\n ['ValidatingAdmissionPolicyBinding', 'sagemaker-lumen-node-borrower'],\n ['ClusterRole', 'sagemaker-lumen-node-borrower'],\n ['ClusterRoleBinding', 'sagemaker-lumen-node-borrower']]\n#: The API that serves the policy, GA in Kubernetes 1.30; an older server answers 404.\nPOLICY_API = \"/apis/admissionregistration.k8s.io/v1\"\nPOLICY_RESOURCE = \"validatingadmissionpolicies\"\n#: What the last Create or Update did with the opt-in, returned as the resource's ``NodeBorrow``\n#: attribute (the stack's ``NodeBorrowStatus`` output): off, on, or unavailable with why.\nNODE_BORROW_STATUS = {\"value\": \"off\"}\nNAMESPACE_PLACEHOLDER = \"__NAMESPACE__\"\nNAMESPACE_PATTERN = '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'\nRESERVED_NAMESPACES = ['amazon-cloudwatch',\n 'amazon-guardduty',\n 'argocd',\n 'aws-hyperpod',\n 'aws-observability',\n 'calico-system',\n 'cert-manager',\n 'default',\n 'external-secrets',\n 'flux-system',\n 'gpu-operator',\n 'hyperpod-inference-system',\n 'hyperpod-observability',\n 'istio-system',\n 'karpenter',\n 'kube-node-lease',\n 'kube-public',\n 'kube-system',\n 'kuberay-system',\n 'kubernetes-dashboard',\n 'kueue-system',\n 'monitoring',\n 'nvidia-device-plugin',\n 'prometheus',\n 'tigera-operator',\n 'vault']\nRESERVED_NAMESPACE_PREFIXES = ['kube-']\nEVENT_PROPERTIES = [\"ServiceToken\", \"ServiceTimeout\", \"Revision\"]\nMANAGED_SELECTOR = 'app.kubernetes.io%2Fmanaged-by%3Dsagemaker-lumen'\nJOB_POD_SELECTOR = 'lumen.sagemaker.aws%2Frun-token'\nGROUP_LABEL = 'sagemaker.amazonaws.com/instance-group-name'\nGROUP_PREFIX = 'lumen-bench-'\n#: The label Lumen puts on a customer node it borrowed (``idle_borrow.RUN_LABEL``). While a node\n#: carries it, Lumen owes that node a restore through the access entry this stack grants.\nBORROW_LABEL = 'lumen.sagemaker.aws/run'\nFIELD_MANAGER = \"airec-onboarding\"\nPID_PREFIX = \"airec-rbac/\"\nGUARD_TYPE = \"Custom::AIRecDeleteGuard\"\nGUARD_PID = \"airec-delete-guard\"\nREFUSED_PID = \"airec-rbac-refused\"\nRETRIES = 30\n#: Nodes read per page by the delete check. Only their metadata is asked for\n#: (``METADATA_LIST``), so a page is small whatever the nodes carry.\nNODE_PAGE = 500\nMETADATA_LIST = \"application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1,application/json\"\n\n\ndef token(session):\n    \"\"\"A bearer token for the cluster: a presigned GetCallerIdentity, as aws eks get-token.\"\"\"\n    from botocore.signers import RequestSigner\n\n    sts_host = f\"sts.{REGION}.amazonaws.com\" + (\".cn\" if REGION.startswith(\"cn-\") else \"\")\n    sts = session.client(\"sts\", region_name=REGION)\n    signer = RequestSigner(\n        sts.meta.service_model.service_id, REGION, \"sts\", \"v4\",\n        session.get_credentials(), session.events,\n    )\n    url = signer.generate_presigned_url(\n        {\n            \"method\": \"GET\",\n            \"url\": f\"https://{sts_host}/?Action=GetCallerIdentity&Version=2011-06-15\",\n            \"body\": {},\n            \"headers\": {\"x-k8s-aws-id\": CLUSTER},\n            \"context\": {},\n        },\n        region_name=REGION, expires_in=60, operation_name=\"\",\n    )\n    return \"k8s-aws-v1.\" + base64.urlsafe_b64encode(url.encode()).decode().rstrip(\"=\")\n\n\ndef connect(eks, session):\n    \"\"\"``call(method, path, body, type)`` on the cluster's API server, or None when the cluster\n    no longer exists. 401 and 403 are retried: a new access entry takes a while to apply.\"\"\"\n    try:\n        cluster = eks.describe_cluster(name=CLUSTER)[\"cluster\"]\n    except eks.exceptions.ResourceNotFoundException:\n        return None\n    context = ssl.create_default_context(\n        cadata=base64.b64decode(cluster[\"certificateAuthority\"][\"data\"]).decode()\n    )\n\n    def call(method, path, body=None, kind=\"application/json\", accept=\"application/json\"):\n        status = 0\n        for _ in range(RETRIES):\n            request = urllib.request.Request(\n                cluster[\"endpoint\"] + path,\n                None if body is None else json.dumps(body).encode(),\n                {\n                    \"Authorization\": \"Bearer \" + token(session),\n                    \"Content-Type\": kind,\n                    \"Accept\": accept,\n                },\n                method=method,\n            )\n            try:\n                with urllib.request.urlopen(request, context=context, timeout=30) as response:\n                    return response.status, json.loads(response.read() or b\"{}\")\n            except urllib.error.HTTPError as error:\n                status = error.code\n                if status not in (401, 403):\n                    return status, {}\n            time.sleep(5)\n        return status, {}\n\n    return call\n\n\nclass Refused(RuntimeError):\n    \"\"\"A Create refused before anything was applied: its Physical ID makes the rollback's Delete\n    touch nothing.\"\"\"\n\n    pid = REFUSED_PID\n\n\ndef check(status, what):\n    if status >= 300:\n        raise RuntimeError(f\"{what}: HTTP {status}\")\n\n\ndef collection(obj, namespace):\n    \"\"\"The API path of ``obj``'s kind, in ``namespace`` when it is namespaced.\"\"\"\n    meta, version, kind = obj[\"metadata\"], obj[\"apiVersion\"], obj[\"kind\"].lower()\n    path = (\"/api/\" if version == \"v1\" else \"/apis/\") + version\n    if \"namespace\" in meta:\n        path += \"/namespaces/\" + namespace\n    if kind.endswith(\"y\"):\n        # ValidatingAdmissionPolicy: validatingadmissionpolicies.\n        return path + \"/\" + kind[:-1] + \"ies\"\n    return path + \"/\" + kind + (\"es\" if kind.endswith(\"s\") else \"s\")\n\n\ndef busy(call, namespace):\n    \"\"\"Why the service's objects cannot go yet: a recommendation job's pod in ``namespace`` or a benchmark node, or\n    ''. A node carries no namespace, so any benchmark node counts. The nodes are read a page at a\n    time, metadata only, and the read stops at the first benchmark node: the function's memory\n    holds one page whatever the cluster's size.\"\"\"\n    status, body = call(\n        \"GET\",\n        f\"/api/v1/namespaces/{namespace}/pods?limit=1&labelSelector=\" + JOB_POD_SELECTOR\n        + \"&fieldSelector=status.phase!%3DSucceeded,status.phase!%3DFailed\",\n    )\n    check(status, \"list the recommendation jobs' pods\")\n    for pod in body.get(\"items\", []):\n        meta = pod[\"metadata\"]\n        return (\n            f\"Recommendation job pod {meta['namespace']}/{meta['name']} is running on EKS cluster \"\n            f\"{CLUSTER}. Stop the recommendation job, or let it finish, then delete the stack again.\"\n        )\n    after = \"\"\n    while True:\n        path = f\"/api/v1/nodes?limit={NODE_PAGE}\"\n        if after:\n            path += \"&continue=\" + urllib.parse.quote(after, safe=\"\")\n        status, body = call(\"GET\", path, accept=METADATA_LIST)\n        check(status, \"list nodes\")\n        for node in body.get(\"items\", []):\n            labels = node[\"metadata\"].get(\"labels\") or {}\n            group = labels.get(GROUP_LABEL, \"\")\n            if group.startswith(GROUP_PREFIX):\n                return (\n                    f\"Node {node['metadata']['name']} of the benchmark instance group \"\n                    f\"{group} is on EKS cluster {CLUSTER}. Stop the recommendation job, or wait until \"\n                    \"the service releases the node, then delete the stack again.\"\n                )\n            if BORROW_LABEL in labels:\n                return (\n                    f\"Node {node['metadata']['name']} on EKS cluster {CLUSTER} carries the label \"\n                    f\"{BORROW_LABEL}: a recommendation job borrowed it and the service has not yet \"\n                    \"removed its taint and label. Wait until it does, or remove both by hand, \"\n                    \"then delete the stack again.\"\n                )\n        after = (body.get(\"metadata\") or {}).get(\"continue\") or \"\"\n        if not after:\n            return \"\"\n\n\ndef all_objects():\n    \"\"\"``OBJECTS`` in this stack's namespace, the opt-in's among them.\"\"\"\n    return json.loads(json.dumps(OBJECTS).replace(NAMESPACE_PLACEHOLDER, NAMESPACE))\n\n\ndef is_borrower(obj):\n    return [obj[\"kind\"], obj[\"metadata\"][\"name\"]] in BORROWER_OBJECTS\n\n\ndef objects():\n    \"\"\"``OBJECTS`` in this stack's namespace, without the opt-in's.\"\"\"\n    return [o for o in all_objects() if not is_borrower(o)]\n\n\ndef policy_served(call):\n    \"\"\"'' when the API server serves the policy, else why not. A failed read raises.\"\"\"\n    status, body = call(\"GET\", POLICY_API)\n    if status == 404:\n        return (\n            \"the cluster's API server does not serve admissionregistration.k8s.io/v1, which \"\n            \"ValidatingAdmissionPolicy needs (Kubernetes 1.30 or later)\"\n        )\n    check(status, \"read \" + POLICY_API)\n    names = {r.get(\"name\") for r in (body or {}).get(\"resources\", [])}\n    if POLICY_RESOURCE not in names:\n        return (\n            \"the cluster's API server does not serve ValidatingAdmissionPolicy \"\n            \"(Kubernetes 1.30 or later)\"\n        )\n    return \"\"\n\n\ndef check_namespace(namespace):\n    \"\"\"``namespace``, refused unless the manifest render takes it.\"\"\"\n    if (\n        not re.fullmatch(NAMESPACE_PATTERN, namespace)\n        or namespace in RESERVED_NAMESPACES\n        or namespace.startswith(tuple(RESERVED_NAMESPACE_PREFIXES))\n    ):\n        raise RuntimeError(\n            f\"namespace {namespace!r} is not one the service's manifest takes: an RFC 1123 label, \"\n            f\"not reserved and not starting with {' or '.join(RESERVED_NAMESPACE_PREFIXES)}\"\n        )\n    return namespace\n\n\ndef check_event(event):\n    \"\"\"Refuse an event that carries more than the stack sends.\"\"\"\n    extra = sorted(set(event.get(\"ResourceProperties\") or {}) - set(EVENT_PROPERTIES))\n    if extra:\n        raise RuntimeError(\n            f\"the event carries {', '.join(extra)}: this function takes nothing from the event\"\n        )\n\n\ndef shared_by_another(call, namespace):\n    \"\"\"Whether another stack's namespace holds the service's namespaced Role, on this cluster. The\n    cluster-scoped pair (the node reader's ClusterRole and ClusterRoleBinding) is one object\n    for every stack on the cluster, so the last stack to go is the one that removes it.\n\n    A failed list raises: the Delete fails, and neither keeps nor deletes the pair unseen. Two\n    stacks whose last Deletes run together can each see the other's Role and leave the pair\n    behind. That is harmless: it grants a group nothing is bound to, and a later stack's Create\n    applies it again.\n\n    Only a Role carrying the service's managed-by label counts, as in ``prune()``. A customer's own\n    Role of the same name in another namespace would otherwise keep the pair forever.\"\"\"\n    for obj in objects():\n        if obj[\"kind\"] == \"Role\":\n            version, name = obj[\"apiVersion\"], obj[\"metadata\"][\"name\"]\n            path = f\"/apis/{version}/roles?fieldSelector=metadata.name%3D{name}&labelSelector={MANAGED_SELECTOR}\"\n            status, body = call(\"GET\", path)\n            check(status, \"list \" + path)\n            return any(\n                item[\"metadata\"].get(\"namespace\") != namespace for item in body.get(\"items\", [])\n            )\n    return False\n\n\ndef prune(call, namespace, keep, cluster_scoped=None):\n    \"\"\"Delete the service's objects of the kinds in ``objects()`` not in ``keep``: in ``namespace``, and\n    the cluster-scoped ones only when it is this stack's own, and ``cluster_scoped`` does not\n    say to leave them.\n\n    A cluster-scoped object is one for the whole cluster, which another stack, made from\n    another version of this template, may also have applied under another name with the same\n    label. So only the cluster-scoped names this render applies are ever deleted, and an\n    Update or Create, which keeps all of them, deletes none.\"\"\"\n    own = {\n        (o[\"kind\"], o[\"metadata\"][\"name\"]) for o in all_objects() if \"namespace\" not in o[\"metadata\"]\n    }\n    seen = set()\n    # In reverse apply order, so a grant goes before the policy that bounds it and a binding\n    # before its role.\n    for obj in reversed(all_objects()):\n        if \"namespace\" not in obj[\"metadata\"] and (\n            namespace != NAMESPACE or cluster_scoped is False\n        ):\n            continue\n        path = collection(obj, namespace)\n        if path in seen:\n            continue\n        seen.add(path)\n        status, body = call(\"GET\", path + \"?labelSelector=\" + MANAGED_SELECTOR)\n        if status == 404 and is_borrower(obj):\n            # A server older than the policy's API holds none of it.\n            continue\n        check(status, \"list \" + path)\n        for item in body.get(\"items\", []):\n            name = item[\"metadata\"][\"name\"]\n            if \"namespace\" not in obj[\"metadata\"] and (obj[\"kind\"], name) not in own:\n                continue\n            if (obj[\"kind\"], name) not in keep:\n                status, _ = call(\"DELETE\", path + \"/\" + name)\n                if status != 404:\n                    check(status, \"delete \" + path + \"/\" + name)\n\n\ndef taken(call):\n    \"\"\"Refuse a Create in a namespace that already holds the service's Role: another stack's, whose\n    Delete would remove what this one applies. A read that fails is refused too, so the\n    rollback's Delete touches nothing whatever the cluster answered.\"\"\"\n    for obj in objects():\n        if obj[\"kind\"] == \"Role\":\n            path = collection(obj, NAMESPACE) + \"/\" + obj[\"metadata\"][\"name\"]\n            try:\n                status, _ = call(\"GET\", path)\n            except Exception as error:\n                raise Refused(f\"read {path}: {error}\") from error\n            if status == 404:\n                return\n            if status >= 300:\n                raise Refused(f\"read {path}: HTTP {status}\")\n            raise Refused(\n                f\"namespace {NAMESPACE} already holds the service's Role {obj['metadata']['name']}, \"\n                \"from another stack or an earlier setup. Launch this stack with a namespace of \"\n                \"its own, or delete the other stack first.\"\n            )\n\n\ndef apply(call):\n    if TASK_GOVERNANCE:\n        status, _ = call(\"GET\", \"/api/v1/namespaces/\" + NAMESPACE)\n        if status == 404:\n            raise Refused(\n                f\"namespace {NAMESPACE} does not exist. With task governance on it is the team's, \"\n                \"which task governance creates with the team's compute quota. Create the team \"\n                \"first; this stack does not create its namespace.\"\n            )\n        check(status, \"read namespace \" + NAMESPACE)\n    else:\n        status, _ = call(\n            \"POST\", \"/api/v1/namespaces\",\n            {\"apiVersion\": \"v1\", \"kind\": \"Namespace\", \"metadata\": {\"name\": NAMESPACE}},\n        )\n        if status != 409:\n            check(status, \"create namespace \" + NAMESPACE)\n    for obj in objects():\n        name = obj[\"metadata\"][\"name\"]\n        status, _ = call(\n            \"PATCH\",\n            collection(obj, NAMESPACE) + \"/\" + name\n            + f\"?fieldManager={FIELD_MANAGER}&force=true\",\n            obj, \"application/apply-patch+yaml\",\n        )\n        check(status, f\"apply {obj['kind']} {name}\")\n    keep = {(o[\"kind\"], o[\"metadata\"][\"name\"]) for o in objects()}\n    borrower = [o for o in all_objects() if is_borrower(o)]\n    NODE_BORROW_STATUS[\"value\"] = \"off\"\n    if NODE_BORROW:\n        why = policy_served(call)\n        if why:\n            # The opt-in fails by name, and the rest of onboarding stands: the grant is never\n            # applied without the policy that bounds it.\n            NODE_BORROW_STATUS[\"value\"] = \"unavailable: \" + why\n        else:\n            for obj in borrower:\n                name = obj[\"metadata\"][\"name\"]\n                status, _ = call(\n                    \"PATCH\",\n                    collection(obj, NAMESPACE) + \"/\" + name\n                    + f\"?fieldManager={FIELD_MANAGER}&force=true\",\n                    obj, \"application/apply-patch+yaml\",\n                )\n                check(status, f\"apply {obj['kind']} {name}\")\n                keep.add((obj[\"kind\"], name))\n            NODE_BORROW_STATUS[\"value\"] = \"on\"\n    if not NODE_BORROW:\n        # Cluster-scoped and one for every stack on the cluster, so another stack may have\n        # opted in: an Update or Create deletes no cluster-scoped object, and the stack's\n        # Delete removes them as it removes the reader's pair.\n        keep |= {(o[\"kind\"], o[\"metadata\"][\"name\"]) for o in borrower}\n        NODE_BORROW_STATUS[\"value\"] = applied_status(call, borrower)\n    prune(call, NAMESPACE, keep)\n\n\ndef applied_status(call, borrower):\n    \"\"\"What a stack with NodeBorrow=false reports: off only when the grant is not on the\n    cluster. The grant binds the group every Lumen role on the cluster maps to, so one applied\n    by an earlier opt-in or by another stack still lets this stack's jobs borrow.\"\"\"\n    grant = [o for o in borrower if o[\"kind\"] == \"ClusterRoleBinding\"]\n    for obj in grant:\n        status, _ = call(\"GET\", collection(obj, NAMESPACE) + \"/\" + obj[\"metadata\"][\"name\"])\n        if status == 200:\n            return (\n                \"on: the node-borrower grant is applied on this cluster, for every Lumen role \"\n                \"on it, by an earlier NodeBorrow=true or another stack\"\n            )\n        if status != 404:\n            return f\"unknown: reading the node-borrower grant answered {status}\"\n    return \"off\"\n\n\ndef reconcile(event, call):\n    \"\"\"The Physical ID once the event is done, or an exception naming why it is not.\"\"\"\n    pid = event.get(\"PhysicalResourceId\") or PID_PREFIX + NAMESPACE\n    if event[\"RequestType\"] == \"Delete\":\n        if pid == REFUSED_PID:\n            return pid\n        namespace = pid[len(PID_PREFIX):]\n        if not re.fullmatch(NAMESPACE_PATTERN, namespace):\n            raise RuntimeError(f\"Physical ID {pid!r} names no namespace\")\n        if namespace != NAMESPACE:\n            # Not this stack's: an Update cannot move the namespace (ClusterFacts refuses it),\n            # so only a forged event names another.\n            return pid\n        if call is not None:\n            reason = busy(call, namespace)\n            if reason:\n                raise RuntimeError(reason)\n            # Before any cluster-scoped object goes: another stack's still needs the pair.\n            prune(call, namespace, set(), cluster_scoped=not shared_by_another(call, namespace))\n        return pid\n    check_namespace(NAMESPACE)\n    if call is None:\n        raise RuntimeError(f\"EKS cluster {CLUSTER} does not exist\")\n    if event[\"RequestType\"] == \"Create\":\n        taken(call)\n    try:\n        apply(call)\n    except Refused as error:\n        # ``apply`` refuses only before its first write, so a refused Create applied nothing and\n        # keeps REFUSED_PID: its rollback's Delete touches nothing. An Update keeps its own.\n        if event[\"RequestType\"] != \"Create\":\n            error.pid = PID_PREFIX + NAMESPACE\n        raise\n    except Exception as error:\n        # The namespace was this stack's to take, so the rollback's Delete prunes what was applied.\n        error.pid = PID_PREFIX + NAMESPACE\n        raise\n    return PID_PREFIX + NAMESPACE\n\n\ndef guard(event, call):\n    \"\"\"The delete guard: nothing on Create and Update. A Delete is refused while a recommendation job's\n    pod or node is on the cluster, and passes when the cluster is gone.\"\"\"\n    if event[\"RequestType\"] == \"Delete\" and call is not None:\n        reason = busy(call, NAMESPACE)\n        if reason:\n            raise RuntimeError(reason)\n    return event.get(\"PhysicalResourceId\") or GUARD_PID\n\n\ndef handler(event, context):\n    import cfnresponse\n\n    # A Create that fails before its namespace is known to be free is refused: its rollback's\n    # Delete then touches nothing, whatever stopped it (no cluster, no connection, a bad event).\n    if event.get(\"ResourceType\") == GUARD_TYPE:\n        pid = GUARD_PID\n    elif event.get(\"RequestType\") == \"Create\":\n        pid = REFUSED_PID\n    else:\n        pid = PID_PREFIX + NAMESPACE\n    status, reason = cfnresponse.SUCCESS, None\n    try:\n        check_event(event)\n        session = boto3.session.Session()\n        if event.get(\"ResourceType\") == GUARD_TYPE:\n            pid = GUARD_PID\n            if event[\"RequestType\"] == \"Delete\":\n                pid = guard(event, connect(session.client(\"eks\", region_name=REGION), session))\n            else:\n                pid = guard(event, None)\n        else:\n            pid = reconcile(event, connect(session.client(\"eks\", region_name=REGION), session))\n    except Exception as error:\n        pid = event.get(\"PhysicalResourceId\") or getattr(error, \"pid\", pid)\n        status, reason = cfnresponse.FAILED, str(error)[:1000]\n    # The RBAC resource's NodeBorrow attribute, which the stack's NodeBorrowStatus output reads.\n    data = (\n        {\"NodeBorrow\": NODE_BORROW_STATUS[\"value\"]}\n        if event.get(\"ResourceType\") != GUARD_TYPE and event.get(\"RequestType\") != \"Delete\"\n        else {}\n    )\n    cfnresponse.send(event, context, status, data, pid, reason=reason)\n"
+    },
+    "Environment": {
+     "Variables": {
+      "AIREC_EKS_CLUSTER_NAME": {
+       "Ref": "EksClusterName"
+      },
+      "AIREC_NAMESPACE": {
+       "Ref": "Namespace"
+      },
+      "AIREC_TASK_GOVERNANCE": {
+       "Ref": "TaskGovernance"
+      },
+      "AIREC_NODE_BORROW": {
+       "Ref": "NodeBorrow"
+      }
+     }
+    }
+   },
+   "DependsOn": [
+    "ClusterFacts",
+    "RbacLogGroup"
+   ]
+  },
+  "RbacAccessEntry": {
+   "Type": "AWS::EKS::AccessEntry",
+   "Properties": {
+    "ClusterName": {
+     "Ref": "EksClusterName"
+    },
+    "PrincipalArn": {
+     "Fn::GetAtt": [
+      "RbacRole",
+      "Arn"
+     ]
+    },
+    "Type": "STANDARD",
+    "AccessPolicies": [
+     {
+      "PolicyArn": {
+       "Fn::Sub": "arn:${AWS::Partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+      },
+      "AccessScope": {
+       "Type": "cluster"
+      }
+     }
+    ]
+   },
+   "DependsOn": [
+    "ClusterFacts"
+   ]
+  },
+  "RbacObjects": {
+   "Type": "Custom::AIRecRbac",
+   "DependsOn": [
+    "ClusterFacts",
+    "RbacAccessEntry"
+   ],
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "RbacFunction",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": 600,
+    "Revision": {
+     "Fn::Join": [
+      "/",
+      [
+       "d94ddaf4db5496cb67695aa1ed5629ddc200a327abf275271b48bd27a3d59f0b",
+       {
+        "Ref": "Namespace"
+       },
+       {
+        "Ref": "NodeBorrow"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  "ClusterFactsLogGroup": {
+   "Type": "AWS::Logs::LogGroup",
+   "DeletionPolicy": "Delete",
+   "UpdateReplacePolicy": "Delete",
+   "Properties": {
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecClusterFacts-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 14
+   }
+  },
+  "OidcProviderLogGroup": {
+   "Type": "AWS::Logs::LogGroup",
+   "DeletionPolicy": "Delete",
+   "UpdateReplacePolicy": "Delete",
+   "Properties": {
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecOidcProvider-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 14
+   },
+   "DependsOn": [
+    "ClusterFacts"
+   ]
+  },
+  "LoadGeneratorRulesLogGroup": {
+   "Type": "AWS::Logs::LogGroup",
+   "DeletionPolicy": "Delete",
+   "UpdateReplacePolicy": "Delete",
+   "Properties": {
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecNetwork-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 14
+   },
+   "DependsOn": [
+    "ClusterFacts"
+   ]
+  },
+  "RbacLogGroup": {
+   "Type": "AWS::Logs::LogGroup",
+   "DeletionPolicy": "Delete",
+   "UpdateReplacePolicy": "Delete",
+   "Properties": {
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Fn::Join": [
+         "",
+         [
+          "AIRecRbac-",
+          {
+           "Fn::Select": [
+            2,
+            {
+             "Fn::Split": [
+              "/",
+              {
+               "Ref": "AWS::StackId"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 14
+   },
+   "DependsOn": [
+    "ClusterFacts"
+   ]
+  },
+  "DeleteGuard": {
+   "Type": "Custom::AIRecDeleteGuard",
+   "DependsOn": [
+    "CallerPolicy",
+    "ClusterFacts",
+    "ClusterFactsFunction",
+    "ClusterFactsLogGroup",
+    "ClusterFactsRole",
+    "ClusterJobPolicy",
+    "ExecutionRole",
+    "LoadGeneratorRules",
+    "LoadGeneratorRulesFunction",
+    "LoadGeneratorRulesLogGroup",
+    "LoadGeneratorRulesRole",
+    "OidcProvider",
+    "OidcProviderFunction",
+    "OidcProviderLogGroup",
+    "OidcProviderRole",
+    "OptimizationPolicy",
+    "PodPolicy",
+    "PodsRole",
+    "RbacAccessEntry",
+    "RbacLogGroup",
+    "RbacObjects",
+    "RbacRole",
+    "ReadPolicy"
+   ],
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "RbacFunction",
+      "Arn"
+     ]
+    },
+    "ServiceTimeout": 600
+   }
+  }
+ },
+ "Outputs": {
+  "ExecutionRoleArn": {
+   "Description": "CreateAIRecommendationJob.RoleArn for jobs on this cluster",
+   "Value": {
+    "Fn::GetAtt": [
+     "ExecutionRole",
+     "Arn"
+    ]
+   },
+   "Export": {
+    "Name": {
+     "Fn::Sub": "${AWS::StackName}-ExecutionRoleArn"
+    }
+   }
+  },
+  "PodsRoleArn": {
+   "Description": "The benchmark pods' role, named from ExecutionRoleArn; no job names it",
+   "Value": {
+    "Fn::GetAtt": [
+     "PodsRole",
+     "Arn"
+    ]
+   }
+  },
+  "CallerPolicyArn": {
+   "Description": "The policy every principal that calls CreateAIRecommendationJob needs",
+   "Value": {
+    "Ref": "CallerPolicy"
+   },
+   "Export": {
+    "Name": {
+     "Fn::Sub": "${AWS::StackName}-CallerPolicyArn"
+    }
+   }
+  },
+  "CallerPolicyName": {
+   "Description": "Its name, for an IAM Identity Center permission set",
+   "Value": {
+    "Fn::Join": [
+     "-",
+     [
+      {
+       "Fn::Join": [
+        "",
+        [
+         "AIRecExecution-",
+         {
+          "Fn::Select": [
+           2,
+           {
+            "Fn::Split": [
+             "/",
+             {
+              "Ref": "AWS::StackId"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       ]
+      },
+      "Caller"
+     ]
+    ]
+   }
+  },
+  "CallerPolicyPath": {
+   "Description": "Its path, for an IAM Identity Center permission set",
+   "Value": "/"
+  },
+  "LoadGeneratorSecurityGroupId": {
+   "Description": "Pass it to the stack of another cluster in this VPC as LoadGeneratorSecurityGroupId. The group is the VPC's: it outlives the stack that created it",
+   "Value": {
+    "Fn::If": [
+     "CreatesLoadGeneratorGroup",
+     {
+      "Ref": "LoadGeneratorSecurityGroup"
+     },
+     {
+      "Ref": "LoadGeneratorSecurityGroupId"
+     }
+    ]
+   },
+   "Export": {
+    "Name": {
+     "Fn::Sub": "${AWS::StackName}-LoadGeneratorSecurityGroupId"
+    }
+   }
+  },
+  "NodeBorrowStatus": {
+   "Description": "on, off, or unavailable with why: whether the node-borrower grant is applied on this cluster, by this stack or another, so whether jobs whose NodeSource is IdleClusterNode can run on it",
+   "Value": {
+    "Fn::GetAtt": [
+     "RbacObjects",
+     "NodeBorrow"
+    ]
+   }
+  },
+  "TemplateVersion": {
+   "Description": "The airec:onboarding version the execution role carries",
+   "Value": "1"
+  }
+ }
+}
