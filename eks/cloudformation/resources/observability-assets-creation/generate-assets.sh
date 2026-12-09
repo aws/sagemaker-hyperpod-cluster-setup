@@ -38,6 +38,47 @@ if (cloudwatchDashboardRegistry) {
   });
 }
 
+// Every EKS dashboard in the registry, with a manifest, so the create path installs what the console does without a
+// code change per dashboard. templates/ and cloudwatchTemplates/ stay for Lambdas already deployed in customer stacks.
+const assets = require('@amzn/hyperpod-observability-assets');
+if (assets.dashboardRegistry) {
+  const folderTitles = {
+    [assets.rayFolderUid]: assets.rayFolderTitle,
+    [assets.inferenceFolderUid]: assets.inferenceFolderTitle,
+  };
+  const folders = {};
+  const writeRegistry = (registry, dir) => {
+    fs.mkdirSync('dashboards/' + dir, { recursive: true });
+    registry.forEach((entry) => fs.writeFileSync('dashboards/' + dir + '/' + entry.uid + '.json', JSON.stringify(entry.template, null, 2)));
+  };
+  writeRegistry(assets.dashboardRegistry, 'registry');
+  if (cloudwatchDashboardRegistry) {
+    writeRegistry(cloudwatchDashboardRegistry, 'registryCloudwatch');
+  }
+  const dashboards = assets.dashboardRegistry.map((entry) => {
+    const folderUid = entry.template.folderUid;
+    if (folderUid) {
+      // Grafana rejects a dashboard whose folder doesn't exist, so the Lambda creates each folder first.
+      if (!folderTitles[folderUid]) {
+        throw new Error('No folder title for ' + folderUid + ' (dashboard ' + entry.uid + '): add it to generate-assets.sh');
+      }
+      folders[folderUid] = folderTitles[folderUid];
+    }
+    return {
+      uid: entry.uid,
+      name: entry.name,
+      file: entry.uid + '.json',
+      folderUid: folderUid || null,
+      minAddonVersion: entry.minAddonVersion || null,
+    };
+  });
+  const manifest = {
+    folders: Object.entries(folders).map(([uid, title]) => ({ uid, title })),
+    dashboards,
+  };
+  fs.writeFileSync('dashboards/registry/manifest.json', JSON.stringify(manifest, null, 2));
+}
+
 // Write Slurm dashboard files
 fs.writeFileSync('dashboards/slurmTemplates/clusters.json', JSON.stringify(slurmClustersJson, null, 2));
 fs.writeFileSync('dashboards/slurmTemplates/jobs.json', JSON.stringify(slurmJobsJson, null, 2));

@@ -1,0 +1,105 @@
+{
+  "folders": [
+    {
+      "uid": "aws-sm-hp-observability-inference",
+      "title": "Inference Dashboards"
+    },
+    {
+      "uid": "aws-sm-hp-observability-ray",
+      "title": "Ray"
+    }
+  ],
+  "dashboards": [
+    {
+      "uid": "aws-sm-hp-observability-cluster-v1_0",
+      "name": "Cluster",
+      "file": "aws-sm-hp-observability-cluster-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-logs-v1_0",
+      "name": "Cluster Logs",
+      "file": "aws-sm-hp-observability-logs-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": "1.4.0"
+    },
+    {
+      "uid": "aws-sm-hp-observability-efa-v1_0",
+      "name": "File system",
+      "file": "aws-sm-hp-observability-efa-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-training-v1_0",
+      "name": "Training",
+      "file": "aws-sm-hp-observability-training-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-inference-v1_0",
+      "name": "Inference Deployments",
+      "file": "aws-sm-hp-observability-inference-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-inference",
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-infgw-v1_0",
+      "name": "Inference Gateway",
+      "file": "aws-sm-hp-observability-infgw-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-inference",
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-task-v1_0",
+      "name": "Tasks",
+      "file": "aws-sm-hp-observability-task-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-obs-task-gov-teams-v1_0",
+      "name": "Team Metrics",
+      "file": "aws-sm-hp-obs-task-gov-teams-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-obs-task-gov-tasks-v1_0",
+      "name": "Task Governance Metrics",
+      "file": "aws-sm-hp-obs-task-gov-tasks-v1_0.json",
+      "folderUid": null,
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-ray-core-v1_0",
+      "name": "Ray Core",
+      "file": "aws-sm-hp-observability-ray-core-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-ray",
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-ray-data-v1_0",
+      "name": "Ray Data",
+      "file": "aws-sm-hp-observability-ray-data-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-ray",
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-ray-train-v1_0",
+      "name": "Ray Train",
+      "file": "aws-sm-hp-observability-ray-train-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-ray",
+      "minAddonVersion": null
+    },
+    {
+      "uid": "aws-sm-hp-observability-ray-serve-v1_0",
+      "name": "Ray Serve",
+      "file": "aws-sm-hp-observability-ray-serve-v1_0.json",
+      "folderUid": "aws-sm-hp-observability-ray",
+      "minAddonVersion": null
+    }
+  ]
+}

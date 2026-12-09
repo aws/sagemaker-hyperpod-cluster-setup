@@ -1,0 +1,2820 @@
+{
+  "dashboard": {
+    "title": "Ray Train Dashboard",
+    "uid": "aws-sm-hp-observability-ray-train-v1_0",
+    "version": 1,
+    "schemaVersion": 27,
+    "style": "dark",
+    "editable": true,
+    "graphTooltip": 1,
+    "refresh": false,
+    "panels": [
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "id": 14,
+        "title": "Train Metrics",
+        "type": "row",
+        "panels": []
+      },
+      {
+        "aliasColors": {},
+        "bars": false,
+        "dashLength": 10,
+        "dashes": false,
+        "datasource": "${datasource}",
+        "description": "Current state of the train controller.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 1
+        },
+        "fill": 10,
+        "fillGradient": 0,
+        "hiddenSeries": false,
+        "id": 1,
+        "legend": {
+          "alignAsTable": true,
+          "avg": false,
+          "current": true,
+          "hideEmpty": false,
+          "hideZero": true,
+          "max": false,
+          "min": false,
+          "rightSide": false,
+          "show": true,
+          "sort": "current",
+          "sortDesc": true,
+          "total": false,
+          "values": true
+        },
+        "lines": true,
+        "linewidth": 1,
+        "nullPointMode": "connected",
+        "options": {
+          "alertThreshold": true
+        },
+        "percentage": false,
+        "pluginVersion": "7.5.17",
+        "pointradius": 2,
+        "points": false,
+        "renderer": "flot",
+        "seriesOverrides": [
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX",
+            "dashes": true,
+            "color": "#1F60C4",
+            "fill": 0,
+            "stack": false
+          },
+          {
+            "$$hashKey": "object:78",
+            "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+            "hiddenSeries": true
+          },
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX + PENDING",
+            "dashes": true,
+            "color": "#777777",
+            "fill": 0,
+            "stack": false
+          }
+        ],
+        "spaceLength": 10,
+        "stack": true,
+        "steppedLine": false,
+        "targets": [
+          {
+            "exemplar": true,
+            "expr": "sum(ray_train_controller_state{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",ray_train_run_name=~\"$TrainRunName\", ray_train_run_id=~\"$TrainRunId\", SessionName=~\"$SessionName\"}) by (ray_train_run_name, ray_train_controller_state)",
+            "interval": "",
+            "legendFormat": "Run Name: {{ray_train_run_name}}, Controller State: {{ray_train_controller_state}}",
+            "queryType": "randomWalk",
+            "refId": "A"
+          }
+        ],
+        "thresholds": [],
+        "timeFrom": null,
+        "timeRegions": [],
+        "timeShift": null,
+        "title": "Controller State",
+        "tooltip": {
+          "shared": true,
+          "sort": 0,
+          "value_type": "individual"
+        },
+        "type": "graph",
+        "xaxis": {
+          "buckets": null,
+          "mode": "time",
+          "name": null,
+          "show": true,
+          "values": []
+        },
+        "yaxes": [
+          {
+            "$$hashKey": "object:628",
+            "format": "",
+            "label": "",
+            "logBase": 1,
+            "max": null,
+            "min": "0",
+            "show": true
+          },
+          {
+            "$$hashKey": "object:629",
+            "format": "short",
+            "label": null,
+            "logBase": 1,
+            "max": null,
+            "min": null,
+            "show": true
+          }
+        ],
+        "yaxis": {
+          "align": false,
+          "alignLevel": null
+        }
+      },
+      {
+        "aliasColors": {},
+        "bars": false,
+        "dashLength": 10,
+        "dashes": false,
+        "datasource": "${datasource}",
+        "description": "Time taken by the controller for worker group operations.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 1
+        },
+        "fill": 0,
+        "fillGradient": 0,
+        "hiddenSeries": false,
+        "id": 2,
+        "legend": {
+          "alignAsTable": true,
+          "avg": false,
+          "current": true,
+          "hideEmpty": false,
+          "hideZero": true,
+          "max": false,
+          "min": false,
+          "rightSide": false,
+          "show": true,
+          "sort": "current",
+          "sortDesc": true,
+          "total": false,
+          "values": true
+        },
+        "lines": true,
+        "linewidth": 1,
+        "nullPointMode": null,
+        "options": {
+          "alertThreshold": true
+        },
+        "percentage": false,
+        "pluginVersion": "7.5.17",
+        "pointradius": 2,
+        "points": false,
+        "renderer": "flot",
+        "seriesOverrides": [
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX",
+            "dashes": true,
+            "color": "#1F60C4",
+            "fill": 0,
+            "stack": false
+          },
+          {
+            "$$hashKey": "object:78",
+            "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+            "hiddenSeries": true
+          },
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX + PENDING",
+            "dashes": true,
+            "color": "#777777",
+            "fill": 0,
+            "stack": false
+          }
+        ],
+        "spaceLength": 10,
+        "stack": false,
+        "steppedLine": false,
+        "targets": [
+          {
+            "exemplar": true,
+            "expr": "sum(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",ray_train_run_name=~\"$TrainRunName\", ray_train_run_id=~\"$TrainRunId\", SessionName=~\"$SessionName\"}) by (ray_train_run_name)",
+            "interval": "",
+            "legendFormat": "Run Name: {{ray_train_run_name}}, Worker Group Start Time",
+            "queryType": "randomWalk",
+            "refId": "A"
+          },
+          {
+            "exemplar": true,
+            "expr": "sum(ray_train_worker_group_shutdown_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",ray_train_run_name=~\"$TrainRunName\", ray_train_run_id=~\"$TrainRunId\", SessionName=~\"$SessionName\"}) by (ray_train_run_name)",
+            "interval": "",
+            "legendFormat": "Run Name: {{ray_train_run_name}}, Worker Group Shutdown Time",
+            "queryType": "randomWalk",
+            "refId": "B"
+          }
+        ],
+        "thresholds": [],
+        "timeFrom": null,
+        "timeRegions": [],
+        "timeShift": null,
+        "title": "Controller Operation Time",
+        "tooltip": {
+          "shared": true,
+          "sort": 0,
+          "value_type": "individual"
+        },
+        "type": "graph",
+        "xaxis": {
+          "buckets": null,
+          "mode": "time",
+          "name": null,
+          "show": true,
+          "values": []
+        },
+        "yaxes": [
+          {
+            "$$hashKey": "object:628",
+            "format": "seconds",
+            "label": "",
+            "logBase": 1,
+            "max": null,
+            "min": "0",
+            "show": true
+          },
+          {
+            "$$hashKey": "object:629",
+            "format": "short",
+            "label": null,
+            "logBase": 1,
+            "max": null,
+            "min": null,
+            "show": true
+          }
+        ],
+        "yaxis": {
+          "align": false,
+          "alignLevel": null
+        }
+      },
+      {
+        "aliasColors": {},
+        "bars": false,
+        "dashLength": 10,
+        "dashes": false,
+        "datasource": "${datasource}",
+        "description": "Time taken to report a checkpoint to storage.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 9
+        },
+        "fill": 0,
+        "fillGradient": 0,
+        "hiddenSeries": false,
+        "id": 3,
+        "legend": {
+          "alignAsTable": true,
+          "avg": false,
+          "current": true,
+          "hideEmpty": false,
+          "hideZero": true,
+          "max": false,
+          "min": false,
+          "rightSide": false,
+          "show": true,
+          "sort": "current",
+          "sortDesc": true,
+          "total": false,
+          "values": true
+        },
+        "lines": true,
+        "linewidth": 1,
+        "nullPointMode": null,
+        "options": {
+          "alertThreshold": true
+        },
+        "percentage": false,
+        "pluginVersion": "7.5.17",
+        "pointradius": 2,
+        "points": false,
+        "renderer": "flot",
+        "seriesOverrides": [
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX",
+            "dashes": true,
+            "color": "#1F60C4",
+            "fill": 0,
+            "stack": false
+          },
+          {
+            "$$hashKey": "object:78",
+            "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+            "hiddenSeries": true
+          },
+          {
+            "$$hashKey": "object:2987",
+            "alias": "MAX + PENDING",
+            "dashes": true,
+            "color": "#777777",
+            "fill": 0,
+            "stack": false
+          }
+        ],
+        "spaceLength": 10,
+        "stack": false,
+        "steppedLine": false,
+        "targets": [
+          {
+            "exemplar": true,
+            "expr": "sum(ray_train_report_total_blocked_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",ray_train_run_name=~\"$TrainRunName\", ray_train_run_id=~\"$TrainRunId\", ray_train_worker_world_rank=~\"$TrainWorkerWorldRank\", ray_train_worker_actor_id=~\"$TrainWorkerActorId\", SessionName=~\"$SessionName\"}) by (ray_train_run_name, ray_train_worker_world_rank, ray_train_worker_actor_id)",
+            "interval": "",
+            "legendFormat": "Run Name: {{ray_train_run_name}}, World Rank: {{ray_train_worker_world_rank}}, Actor: {{ray_train_worker_actor_id}}",
+            "queryType": "randomWalk",
+            "refId": "A"
+          }
+        ],
+        "thresholds": [],
+        "timeFrom": null,
+        "timeRegions": [],
+        "timeShift": null,
+        "title": "Checkpoint Report Time",
+        "tooltip": {
+          "shared": true,
+          "sort": 0,
+          "value_type": "individual"
+        },
+        "type": "graph",
+        "xaxis": {
+          "buckets": null,
+          "mode": "time",
+          "name": null,
+          "show": true,
+          "values": []
+        },
+        "yaxes": [
+          {
+            "$$hashKey": "object:628",
+            "format": "seconds",
+            "label": "",
+            "logBase": 1,
+            "max": null,
+            "min": "0",
+            "show": true
+          },
+          {
+            "$$hashKey": "object:629",
+            "format": "short",
+            "label": null,
+            "logBase": 1,
+            "max": null,
+            "min": null,
+            "show": true
+          }
+        ],
+        "yaxis": {
+          "align": false,
+          "alignLevel": null
+        }
+      },
+      {
+        "collapsed": true,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 17
+        },
+        "id": 15,
+        "title": "Resource Utilization",
+        "type": "row",
+        "panels": [
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "CPU core utilization across all workers.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 18
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 4,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_cpu_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"} * ray_node_cpu_count{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"} / 100) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "CPU Usage: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_cpu_count{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"})",
+                "interval": "",
+                "legendFormat": "MAX",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "CPU Usage",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "cores",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Total physical memory used vs total available memory.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 18
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 5,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_mem_used{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Memory Used: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_mem_total{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"})",
+                "interval": "",
+                "legendFormat": "MAX",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Total Memory Usage",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "bytes",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Memory allocation details including available and shared memory.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 26
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 6,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_mem_available{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Available Memory: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_mem_shared_bytes{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Shared Memory: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Memory Allocation Details",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "bytes",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "GPU utilization across all workers.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 26
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 7,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_gpus_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", GpuIndex=~\"$GpuIndex\", GpuDeviceName=~\"$GpuDeviceName\", SessionName=~\"$SessionName\"} / 100) by (instance, RayNodeType, GpuIndex, GpuDeviceName)",
+                "interval": "",
+                "legendFormat": "GPU Usage: {{instance}} ({{RayNodeType}}), gpu.{{GpuIndex}}, {{GpuDeviceName}}",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_gpus_available{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", GpuIndex=~\"$GpuIndex\", GpuDeviceName=~\"$GpuDeviceName\", SessionName=~\"$SessionName\"})",
+                "interval": "",
+                "legendFormat": "MAX",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "GPU Usage",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "GPUs",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "GPU memory usage across all workers.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 34
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 8,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_gram_used{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", GpuIndex=~\"$GpuIndex\", GpuDeviceName=~\"$GpuDeviceName\", SessionName=~\"$SessionName\"} * 1024 * 1024) by (instance, RayNodeType, GpuIndex, GpuDeviceName)",
+                "interval": "",
+                "legendFormat": "Used GRAM: {{instance}} ({{RayNodeType}}), gpu.{{GpuIndex}}, {{GpuDeviceName}}",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "(sum(ray_node_gram_available{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", GpuIndex=~\"$GpuIndex\", GpuDeviceName=~\"$GpuDeviceName\", SessionName=~\"$SessionName\"}) + sum(ray_node_gram_used{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", GpuIndex=~\"$GpuIndex\", GpuDeviceName=~\"$GpuDeviceName\", SessionName=~\"$SessionName\"})) * 1024 * 1024",
+                "interval": "",
+                "legendFormat": "MAX",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "GPU Memory Usage",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "bytes",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Disk space usage across all workers.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 34
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 9,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_usage{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Disk Used: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_free{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) + sum(ray_node_disk_usage{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"})",
+                "interval": "",
+                "legendFormat": "MAX",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Disk Space Usage",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "bytes",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Current disk read/write throughput.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 42
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 10,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_io_read_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Read Speed: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_io_write_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Write Speed: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Disk Throughput",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "Bps",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Current disk read/write operations per second.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 42
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 11,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_read_iops{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Read IOPS: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_disk_write_iops{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Write IOPS: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Disk Operations",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "ops/s",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Current network send/receive throughput.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 50
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 12,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Receive Speed: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_network_send_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Send Speed: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Network Throughput",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "Bps",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          },
+          {
+            "aliasColors": {},
+            "bars": false,
+            "dashLength": 10,
+            "dashes": false,
+            "datasource": "${datasource}",
+            "description": "Total network traffic sent/received.",
+            "fieldConfig": {
+              "defaults": {},
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 50
+            },
+            "fill": 10,
+            "fillGradient": 0,
+            "hiddenSeries": false,
+            "id": 13,
+            "legend": {
+              "alignAsTable": true,
+              "avg": false,
+              "current": true,
+              "hideEmpty": false,
+              "hideZero": true,
+              "max": false,
+              "min": false,
+              "rightSide": false,
+              "show": true,
+              "sort": "current",
+              "sortDesc": true,
+              "total": false,
+              "values": true
+            },
+            "lines": true,
+            "linewidth": 1,
+            "nullPointMode": "connected",
+            "options": {
+              "alertThreshold": true
+            },
+            "percentage": false,
+            "pluginVersion": "7.5.17",
+            "pointradius": 2,
+            "points": false,
+            "renderer": "flot",
+            "seriesOverrides": [
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX",
+                "dashes": true,
+                "color": "#1F60C4",
+                "fill": 0,
+                "stack": false
+              },
+              {
+                "$$hashKey": "object:78",
+                "alias": "/FINISHED|FAILED|DEAD|REMOVED|Failed Nodes:/",
+                "hiddenSeries": true
+              },
+              {
+                "$$hashKey": "object:2987",
+                "alias": "MAX + PENDING",
+                "dashes": true,
+                "color": "#777777",
+                "fill": 0,
+                "stack": false
+              }
+            ],
+            "spaceLength": 10,
+            "stack": true,
+            "steppedLine": false,
+            "targets": [
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_network_sent{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Total Sent: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "A"
+              },
+              {
+                "exemplar": true,
+                "expr": "sum(ray_node_network_received{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",instance=~\"$Instance\", RayNodeType=~\"$RayNodeType\", SessionName=~\"$SessionName\"}) by (instance, RayNodeType)",
+                "interval": "",
+                "legendFormat": "Total Received: {{instance}} ({{RayNodeType}})",
+                "queryType": "randomWalk",
+                "refId": "B"
+              }
+            ],
+            "thresholds": [],
+            "timeFrom": null,
+            "timeRegions": [],
+            "timeShift": null,
+            "title": "Network Total Traffic",
+            "tooltip": {
+              "shared": true,
+              "sort": 0,
+              "value_type": "individual"
+            },
+            "type": "graph",
+            "xaxis": {
+              "buckets": null,
+              "mode": "time",
+              "name": null,
+              "show": true,
+              "values": []
+            },
+            "yaxes": [
+              {
+                "$$hashKey": "object:628",
+                "format": "bytes",
+                "label": "",
+                "logBase": 1,
+                "max": null,
+                "min": "0",
+                "show": true
+              },
+              {
+                "$$hashKey": "object:629",
+                "format": "short",
+                "label": null,
+                "logBase": 1,
+                "max": null,
+                "min": null,
+                "show": true
+              }
+            ],
+            "yaxis": {
+              "align": false,
+              "alignLevel": null
+            }
+          }
+        ]
+      },
+      {
+        "collapsed": true,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 18
+        },
+        "id": 16,
+        "title": "Hung Job Detection",
+        "type": "row",
+        "panels": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "palette-classic"
+                },
+                "custom": {
+                  "lineWidth": 2,
+                  "fillOpacity": 10,
+                  "spanNulls": false
+                },
+                "unit": "short"
+              },
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 19
+            },
+            "id": 2001,
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              },
+              "tooltip": {
+                "mode": "single"
+              }
+            },
+            "description": "Number of Ray Train jobs currently being monitored for hung state by the Job Monitoring Agent",
+            "pluginVersion": "10.4.1",
+            "targets": [
+              {
+                "expr": "jma_hung_job_active_job{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\"}",
+                "legendFormat": "{{ray_cluster_name}} / {{job_id}} / {{ray_session_id}}",
+                "refId": "A"
+              }
+            ],
+            "title": "Active Jobs Monitored",
+            "type": "timeseries"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                    "type": "auto"
+                  },
+                  "inspect": false
+                },
+                "mappings": [],
+                "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "orange",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 19
+            },
+            "id": 2002,
+            "description": "Jobs that were killed and restarted by the monitoring agent due to detected hang",
+            "options": {
+              "cellHeight": "sm",
+              "footer": {
+                "countRows": false,
+                "fields": "",
+                "reducer": [
+                  "sum"
+                ],
+                "show": false
+              },
+              "showHeader": true,
+              "sortBy": [
+                {
+                  "desc": true,
+                  "displayName": "Last Restarted At"
+                }
+              ]
+            },
+            "pluginVersion": "10.4.1",
+            "targets": [
+              {
+                "expr": "jma_hung_job_restarts_total{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\"}",
+                "format": "table",
+                "instant": true,
+                "refId": "A"
+              }
+            ],
+            "title": "Job Restart Events",
+            "transformations": [
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {
+                    "Time": true,
+                    "__name__": true,
+                    "job": true,
+                    "Value": true,
+                    "cluster_arn": true
+                  },
+                  "renameByName": {
+                    "job_id": "Job ID",
+                    "ray_cluster_name": "Ray Cluster",
+                    "ray_session_id": "Ray Session",
+                    "restarted_at": "Last Restarted At"
+                  }
+                }
+              },
+              {
+                "id": "sortBy",
+                "options": {
+                  "fields": {},
+                  "sort": [
+                    {
+                      "desc": true,
+                      "field": "Last Restarted At"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "groupBy",
+                "options": {
+                  "fields": {
+                    "Job ID": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Cluster": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Session": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Last Restarted At": {
+                      "aggregations": [
+                        "last"
+                      ],
+                      "operation": "aggregate"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "organize",
+                "options": {
+                  "indexByName": {
+                    "Job ID": 0,
+                    "Ray Cluster": 1,
+                    "Ray Session": 2,
+                    "Last Restarted At (last)": 3
+                  },
+                  "renameByName": {
+                    "Last Restarted At (last)": "Last Restarted At"
+                  }
+                }
+              }
+            ],
+            "type": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                    "type": "auto"
+                  },
+                  "inspect": false
+                },
+                "mappings": [],
+                "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "overrides": [
+                {
+                  "matcher": {
+                    "id": "byName",
+                    "options": "Detection Layer"
+                  },
+                  "properties": [
+                    {
+                      "id": "mappings",
+                      "value": [
+                        {
+                          "options": {
+                            "pattern_evaluator": {
+                              "text": "Custom Rules",
+                              "index": 0
+                            },
+                            "signal_evaluator": {
+                              "text": "Auto-Detection",
+                              "index": 1
+                            }
+                          },
+                          "type": "value"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 27
+            },
+            "id": 2003,
+            "description": "Details of detected hung jobs including detection method, evidence, and action taken",
+            "options": {
+              "cellHeight": "sm",
+              "footer": {
+                "countRows": false,
+                "fields": "",
+                "reducer": [
+                  "sum"
+                ],
+                "show": false
+              },
+              "showHeader": true,
+              "sortBy": [
+                {
+                  "desc": true,
+                  "displayName": "Last Detected At"
+                }
+              ]
+            },
+            "pluginVersion": "10.4.1",
+            "targets": [
+              {
+                "expr": "jma_hung_job_detected_total{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\"}",
+                "format": "table",
+                "instant": true,
+                "refId": "A"
+              }
+            ],
+            "title": "Hang Detection Events",
+            "transformations": [
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {
+                    "Time": true,
+                    "__name__": true,
+                    "job": true,
+                    "gpu_count": true
+                  },
+                  "indexByName": {
+                    "action": 4,
+                    "cluster_arn": 2,
+                    "detected_at": 0,
+                    "evidence": 5,
+                    "instance": 9,
+                    "instance_type": 3,
+                    "job_id": 1,
+                    "job_runtime_minutes": 6,
+                    "layer": 7
+                  },
+                  "renameByName": {
+                    "action": "Action",
+                    "cluster_arn": "Cluster ARN",
+                    "detected_at": "Detected At",
+                    "evidence": "Evidence",
+                    "instance": "Instance",
+                    "instance_type": "Instance Type",
+                    "job_id": "Job ID",
+                    "job_runtime_minutes": "Runtime (min)",
+                    "layer": "Detection Layer",
+                    "ray_cluster_name": "Ray Cluster",
+                    "ray_session_id": "Ray Session"
+                  }
+                }
+              },
+              {
+                "id": "sortBy",
+                "options": {
+                  "fields": {},
+                  "sort": [
+                    {
+                      "desc": false,
+                      "field": "Detected At"
+                    },
+                    {
+                      "desc": false,
+                      "field": "Instance"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "groupBy",
+                "options": {
+                  "fields": {
+                    "Action": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Cluster ARN": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Detected At": {
+                      "aggregations": [
+                        "last"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Evidence": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Instance": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Instance Type": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Job ID": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Cluster": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Session": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Detection Layer": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Runtime (min)": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {
+                    "Instance (first)": true
+                  },
+                  "indexByName": {
+                    "Detected At (last)": 0,
+                    "Job ID": 1,
+                    "Ray Cluster": 2,
+                    "Ray Session": 3,
+                    "Cluster ARN": 4,
+                    "Instance Type (first)": 5,
+                    "Action (first)": 6,
+                    "Evidence (first)": 7,
+                    "Detection Layer (first)": 8,
+                    "Runtime (min) (first)": 9
+                  },
+                  "renameByName": {
+                    "Action (first)": "Action",
+                    "Detected At (last)": "Last Detected At",
+                    "Evidence (first)": "Evidence",
+                    "Instance Type (first)": "Instance Type",
+                    "Detection Layer (first)": "Detection Layer",
+                    "Runtime (min) (first)": "Runtime (min)"
+                  }
+                }
+              },
+              {
+                "id": "convertFieldType",
+                "options": {
+                  "conversions": [
+                    {
+                      "targetField": "Detection Layer",
+                      "destinationType": "string"
+                    }
+                  ]
+                }
+              }
+            ],
+            "type": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                    "type": "auto"
+                  },
+                  "inspect": false
+                },
+                "mappings": [],
+                "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "overrides": []
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 35
+            },
+            "id": 2004,
+            "description": "Monitoring configuration loaded per job, showing enabled state, detection rules, and action policy",
+            "options": {
+              "cellHeight": "sm",
+              "footer": {
+                "countRows": false,
+                "fields": "",
+                "reducer": [
+                  "sum"
+                ],
+                "show": false
+              },
+              "showHeader": true,
+              "sortBy": [
+                {
+                  "desc": true,
+                  "displayName": "Last Loaded At"
+                }
+              ]
+            },
+            "pluginVersion": "10.4.1",
+            "targets": [
+              {
+                "expr": "jma_hung_job_config_loaded_total{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\"}",
+                "format": "table",
+                "instant": true,
+                "refId": "A"
+              }
+            ],
+            "title": "Config Load Events",
+            "transformations": [
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {
+                    "Time": true,
+                    "__name__": true,
+                    "job": true,
+                    "Value": true
+                  },
+                  "indexByName": {
+                    "action": 6,
+                    "cluster_arn": 2,
+                    "config_source": 4,
+                    "enabled": 5,
+                    "instance": 9,
+                    "instance_type": 3,
+                    "job_id": 1,
+                    "registered_at": 0,
+                    "total_rules": 7
+                  },
+                  "renameByName": {
+                    "action": "Action",
+                    "cluster_arn": "Cluster ARN",
+                    "config_source": "Config Source",
+                    "enabled": "Enabled",
+                    "instance": "Instance",
+                    "instance_type": "Instance Type",
+                    "job_id": "Job ID",
+                    "ray_cluster_name": "Ray Cluster",
+                    "ray_session_id": "Ray Session",
+                    "registered_at": "Registered At",
+                    "total_rules": "Total Rules"
+                  }
+                }
+              },
+              {
+                "id": "sortBy",
+                "options": {
+                  "fields": {},
+                  "sort": [
+                    {
+                      "desc": false,
+                      "field": "Registered At"
+                    },
+                    {
+                      "desc": false,
+                      "field": "Instance"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "groupBy",
+                "options": {
+                  "fields": {
+                    "Action": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Cluster ARN": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Config Source": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Enabled": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Instance": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Instance Type": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Job ID": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Cluster": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Ray Session": {
+                      "aggregations": [],
+                      "operation": "groupby"
+                    },
+                    "Registered At": {
+                      "aggregations": [
+                        "last"
+                      ],
+                      "operation": "aggregate"
+                    },
+                    "Total Rules": {
+                      "aggregations": [
+                        "first"
+                      ],
+                      "operation": "aggregate"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "organize",
+                "options": {
+                  "excludeByName": {
+                    "Instance (first)": true
+                  },
+                  "indexByName": {
+                    "Registered At (last)": 0,
+                    "Job ID": 1,
+                    "Ray Cluster": 2,
+                    "Ray Session": 3,
+                    "Cluster ARN": 4,
+                    "Instance Type (first)": 5,
+                    "Config Source (first)": 6,
+                    "Enabled (first)": 7,
+                    "Action (first)": 8,
+                    "Total Rules (first)": 9
+                  },
+                  "renameByName": {
+                    "Action (first)": "Action",
+                    "Config Source (first)": "Config Source",
+                    "Enabled (first)": "Enabled",
+                    "Instance Type (first)": "Instance Type",
+                    "Registered At (last)": "Last Loaded At",
+                    "Total Rules (first)": "Total Rules"
+                  }
+                }
+              }
+            ],
+            "type": "table"
+          }
+        ]
+      }
+    ],
+    "time": {
+      "from": "now-30m",
+      "to": "now"
+    },
+    "annotations": {
+      "list": [
+        {
+          "builtIn": 1,
+          "datasource": "-- Grafana --",
+          "enable": true,
+          "hide": true,
+          "iconColor": "rgba(0, 211, 255, 1)",
+          "name": "Annotations & Alerts",
+          "type": "dashboard"
+        }
+      ]
+    },
+    "templating": {
+      "list": [
+        {
+          "name": "datasource",
+          "type": "datasource",
+          "description": "Filter queries of a specific Prometheus type.",
+          "datasource": null,
+          "query": "prometheus",
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": false,
+          "multi": false,
+          "current": {
+            "selected": false,
+            "text": "prometheus",
+            "value": "prometheus"
+          }
+        },
+        {
+          "current": {},
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_network_receive_speed, cluster_name)",
+          "description": "HyperPod cluster name.",
+          "hide": 0,
+          "includeAll": false,
+          "label": "Cluster Name",
+          "multi": false,
+          "name": "cluster_name",
+          "options": [],
+          "query": {
+            "query": "label_values(ray_node_network_receive_speed, cluster_name)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "current": {},
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\"}, cluster_id)",
+          "description": "HyperPod cluster id.",
+          "hide": 0,
+          "includeAll": false,
+          "label": "Cluster ID",
+          "multi": false,
+          "name": "cluster_id",
+          "options": [],
+          "query": {
+            "query": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\"}, cluster_id)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "allValue": ".*",
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          },
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\"}, namespace)",
+          "description": "Kubernetes namespace of Ray workloads.",
+          "hide": 0,
+          "includeAll": true,
+          "label": "Namespace",
+          "multi": true,
+          "name": "namespace",
+          "options": [],
+          "query": {
+            "query": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\"}, namespace)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "allValue": ".*",
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          },
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\"}, ray_io_cluster)",
+          "description": "Filter queries to specific Ray clusters for KubeRay. When ingesting metrics across multiple ray clusters, the ray_io_cluster label should be set per cluster. For KubeRay users, this is done automatically with Prometheus PodMonitor.",
+          "hide": 0,
+          "includeAll": true,
+          "label": "Ray Cluster",
+          "multi": true,
+          "name": "Cluster",
+          "options": [],
+          "query": {
+            "query": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\"}, ray_io_cluster)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 2,
+          "type": "query"
+        },
+        {
+          "name": "SessionName",
+          "type": "query",
+          "description": "Filter queries to specific ray sessions.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",}, SessionName)",
+          "query": {
+            "query": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",}, SessionName)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 0,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "TrainRunName",
+          "type": "query",
+          "description": "Filter queries to specific Ray Train run names.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_run_name)",
+          "query": {
+            "query": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_run_name)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 0,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "TrainRunId",
+          "type": "query",
+          "description": "Filter queries to specific Ray Train run ids.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_run_id)",
+          "query": {
+            "query": "label_values(ray_train_worker_group_start_total_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_run_id)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "TrainWorkerWorldRank",
+          "type": "query",
+          "description": "Filter queries to specific Ray Train worker world ranks.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_train_report_total_blocked_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_worker_world_rank)",
+          "query": {
+            "query": "label_values(ray_train_report_total_blocked_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_worker_world_rank)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 0,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "TrainWorkerActorId",
+          "type": "query",
+          "description": "Filter queries to specific Ray Train worker actor ids.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_train_report_total_blocked_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_worker_actor_id)",
+          "query": {
+            "query": "label_values(ray_train_report_total_blocked_time_s{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",ray_io_cluster=~\"$Cluster\",SessionName=~\"$SessionName\",}, ray_train_worker_actor_id)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "Instance",
+          "type": "query",
+          "description": "Filter queries to specific node instances.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, instance)",
+          "query": {
+            "query": "label_values(ray_node_network_receive_speed{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, instance)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": true,
+          "multi": false,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "GpuIndex",
+          "type": "query",
+          "description": "Filter queries to specific GPU indices.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_gpus_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, GpuIndex)",
+          "query": {
+            "query": "label_values(ray_node_gpus_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, GpuIndex)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": true,
+          "multi": true,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "name": "GpuDeviceName",
+          "type": "query",
+          "description": "Filter queries to specific GPU device names.",
+          "datasource": "${datasource}",
+          "definition": "label_values(ray_node_gpus_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, GpuDeviceName)",
+          "query": {
+            "query": "label_values(ray_node_gpus_utilization{cluster_name=\"$cluster_name\",cluster_id=\"$cluster_id\",namespace=~\"$namespace\",}, GpuDeviceName)",
+            "refId": "StandardVariableQuery"
+          },
+          "refresh": 1,
+          "hide": 2,
+          "includeAll": true,
+          "multi": true,
+          "allValue": ".*",
+          "sort": 2,
+          "current": {
+            "selected": true,
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          }
+        },
+        {
+          "current": {},
+          "description": "Filter queries to specific Ray node types (head or worker).",
+          "includeAll": true,
+          "multi": true,
+          "name": "RayNodeType",
+          "options": [
+            {
+              "selected": false,
+              "text": "All",
+              "value": "$__all"
+            },
+            {
+              "selected": false,
+              "text": "Head Node",
+              "value": "head"
+            },
+            {
+              "selected": false,
+              "text": "Worker Node",
+              "value": "worker"
+            }
+          ],
+          "query": "head, worker",
+          "type": "custom"
+        }
+      ]
+    },
+    "tags": [
+      "aws",
+      "sagemaker",
+      "hyperpod",
+      "ray",
+      "rayVersion:2.49.2",
+      "version-1.0.1"
+    ],
+    "rayMeta": [
+      "supportsGlobalFilterOverride"
+    ],
+    "id": null
+  },
+  "folderUid": "aws-sm-hp-observability-ray",
+  "message": "1.0.1: pin data source variables for Grafana 12+"
+}

@@ -19,6 +19,8 @@ DASHBOARD_PREFIX_S3_KEY = 'DASHBOARD_PREFIX_S3_KEY'
 HYPERPOD_CLUSTER_NAME = 'HYPERPOD_CLUSTER_NAME'
 # 'true' only where the cluster waits for this stack, so a conflict can fail it before a cluster exists.
 SLURM_DASHBOARD_CONFLICT_FAILS = 'SLURM_DASHBOARD_CONFLICT_FAILS'
+# The observability add-on version the stack installs (e.g. v1.4.0-eksbuild.1), or empty for EKS's default version.
+OBSERVABILITY_ADDON_VERSION = 'OBSERVABILITY_ADDON_VERSION'
 
 # cloudwatchRulesClusterNamePlaceholder in HyperPodObservabilityAssets.
 CLOUDWATCH_RULES_CLUSTER_PLACEHOLDER = '__HYPERPOD_CLUSTER_NAME__'
@@ -459,46 +461,148 @@ def create_dashboard(template_name):
         with open(dashboard_path, 'r', encoding='utf-8') as f:
             dashboard_data = json.load(f)
 
-        # Extract dashboard content from wrapper if it exists
-        if 'dashboard' in dashboard_data:
-            dashboard_content = dashboard_data['dashboard']
-        else:
-            dashboard_content = dashboard_data
-
-        payload = {
-            "dashboard": {
-                **dashboard_content
-            },
-            "overwrite": True
-        }
-        
-        logger.info(f"Making POST request to dashboards/db")
-        response = make_grafana_request('dashboards/db', 'POST', payload)
-        logger.info(f"Response status: {response.status}")
-
-        if response.status in [200, 201]:
-            response_data = json.loads(response.data.decode('utf-8'))
-            return {
-                'message': f'Dashboard {template_name} created successfully',
-                'dashboardUrl': response_data.get('url'),
-                'uid': response_data.get('uid')
-            }
-        elif response.status == 409:
-            return {
-                'message': f'Dashboard {template_name} already exists',
-                'status': 'existing'
-            }
-        else:
-            error_msg = response.data.decode('utf-8')
-            logger.error(f"Dashboard creation failed. Status: {response.status}, Error: {error_msg}")
-            raise Exception(f"Failed to create dashboard. Status: {response.status}, Error: {error_msg}")
+        return post_dashboard(template_name, dashboard_data)
 
     except Exception as e:
-        logger.error(f"Error creating dashboard {template_name}: {str(e)}")
+        logger.exception(f"Error creating dashboard {template_name}: {str(e)}")
         return {
             'message': f'Failed to create dashboard {template_name}',
             'error': str(e)
         }
+
+def post_dashboard(template_name, dashboard_data, folder_uid=None):
+    """Writes a dashboard template ({dashboard: ...} or the bare dashboard) into folder_uid; raises on a failed write."""
+    # Extract dashboard content from wrapper if it exists
+    if 'dashboard' in dashboard_data:
+        dashboard_content = dashboard_data['dashboard']
+    else:
+        dashboard_content = dashboard_data
+
+    payload = {
+        "dashboard": {
+            **dashboard_content
+        },
+        "overwrite": True
+    }
+    if folder_uid:
+        payload["folderUid"] = folder_uid
+
+    logger.info(f"Making POST request to dashboards/db")
+    response = make_grafana_request('dashboards/db', 'POST', payload)
+    logger.info(f"Response status: {response.status}")
+
+    if response.status in [200, 201]:
+        response_data = json.loads(response.data.decode('utf-8'))
+        return {
+            'message': f'Dashboard {template_name} created successfully',
+            'dashboardUrl': response_data.get('url'),
+            'uid': response_data.get('uid')
+        }
+    elif response.status == 409:
+        return {
+            'message': f'Dashboard {template_name} already exists',
+            'status': 'existing'
+        }
+    else:
+        error_msg = response.data.decode('utf-8')
+        logger.error(f"Dashboard creation failed. Status: {response.status}, Error: {error_msg}")
+        raise Exception(f"Failed to create dashboard. Status: {response.status}, Error: {error_msg}")
+
+def normalize_addon_version(version):
+    """(major, minor, patch) of an add-on version like v1.4.0-eksbuild.1, or None when empty or unparsable."""
+    match = re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)(?:-eksbuild\.\d+)?', (version or '').strip())
+    return tuple(int(part) for part in match.groups()) if match else None
+
+def is_dashboard_eligible(entry, addon_version):
+    """
+    Like isDashboardEligible in IronManConsole-Assets: a dashboard with minAddonVersion only when the add-on version is
+    known and not older; with EKS's default version (no version given) it is left to the console's upgrade prompt.
+    """
+    min_version = entry.get('minAddonVersion')
+    if not min_version:
+        return True
+    installed = normalize_addon_version(addon_version)
+    required = normalize_addon_version(min_version)
+    return bool(installed and required and installed >= required)
+
+def load_dashboard_manifest(extract_dir):
+    """The registry manifest generate-assets.sh writes, or None for assets from before it."""
+    manifest_path = os.path.join(extract_dir, 'dashboards', 'registry', 'manifest.json')
+    if not os.path.exists(manifest_path):
+        return None
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        return json.load(f)
+
+def create_dashboard_folder(uid, title):
+    """A folder registry dashboards go in (Ray, Inference). One that already exists (409/412) is fine."""
+    try:
+        response = make_grafana_request('folders', 'POST', {"uid": uid, "title": title})
+        if response.status in [200, 201]:
+            return {'uid': uid, 'status': 'created'}
+        if response.status in [409, 412]:
+            return {'uid': uid, 'status': 'existing'}
+        return {'uid': uid, 'status': 'error', 'error': f'Status: {response.status}'}
+    except Exception as e:
+        return {'uid': uid, 'status': 'error', 'error': str(e)}
+
+def create_registry_dashboard(entry, extract_dir):
+    """
+    A registry dashboard in its folder: without a Prometheus workspace the CloudWatch variant (same uid), and an entry
+    with none is skipped, as the console does; only assets with no CloudWatch registry at all get the AMP one.
+    """
+    try:
+        cloudwatch_dir = os.path.join(extract_dir, 'dashboards', 'registryCloudwatch')
+        if not os.environ.get(PROMETHEUS_WORKSPACE_ID) and os.path.isdir(cloudwatch_dir):
+            dashboard_path = os.path.join(cloudwatch_dir, entry['file'])
+            if not os.path.exists(dashboard_path):
+                logger.warning(f"Skipping dashboard {entry['uid']}: the assets have no CloudWatch version of it")
+                return {'status': 'skipped'}
+        else:
+            dashboard_path = os.path.join(extract_dir, 'dashboards', 'registry', entry['file'])
+        logger.info(f"Loading dashboard template from: {dashboard_path}")
+        with open(dashboard_path, 'r', encoding='utf-8') as f:
+            dashboard_data = json.load(f)
+        return post_dashboard(entry['uid'], dashboard_data, entry.get('folderUid'))
+    except Exception as e:
+        logger.exception(f"Error creating dashboard {entry['uid']}: {str(e)}")
+        return {
+            'message': f'Failed to create dashboard {entry["uid"]}',
+            'error': str(e)
+        }
+
+def short_error(error):
+    """The HTTP status of a failed Grafana write, or the start of any other error."""
+    status = re.search(r'Status: (\d+)', error)
+    return f"HTTP {status.group(1)}" if status else error[:40]
+
+def create_registry_dashboards(manifest, extract_dir):
+    """
+    The manifest's dashboards the add-on version supports, each folder first (Grafana rejects a dashboard whose folder
+    doesn't exist). Results are kept short (the full error is logged): they go back to CloudFormation, whose response
+    limit is 4 KB.
+    """
+    addon_version = os.environ.get(OBSERVABILITY_ADDON_VERSION, '')
+    dashboards = manifest.get('dashboards', [])
+    eligible_uids = {entry['uid'] for entry in dashboards if is_dashboard_eligible(entry, addon_version)}
+    results = []
+    for folder in manifest.get('folders', []):
+        if not any(entry.get('folderUid') == folder['uid'] and entry['uid'] in eligible_uids for entry in dashboards):
+            continue
+        folder_result = create_dashboard_folder(folder['uid'], folder['title'])
+        if folder_result['status'] == 'error':
+            logger.error(f"Error creating dashboard folder {folder['uid']}: {folder_result['error']}")
+    for entry in dashboards:
+        if entry['uid'] not in eligible_uids:
+            logger.info(f"Skipping dashboard {entry['uid']}: needs add-on {entry.get('minAddonVersion')}, "
+                        f"installing '{addon_version or 'default'}'")
+            results.append({'template': entry['uid'], 'status': 'skipped'})
+            continue
+        result = create_registry_dashboard(entry, extract_dir)
+        if 'error' in result:
+            results.append({'template': entry['uid'], 'status': 'error', 'error': short_error(result['error'])})
+        else:
+            results.append({'template': entry['uid'], 'status': result.get('status', 'success')})
+    return results
 
 def create_folder():
     try:
@@ -731,12 +835,20 @@ def on_create():
 
         orchestrator = os.environ.get('ORCHESTRATOR_TYPE', 'eks')
         skipped_dashboards = {}
+        manifest = None
         if orchestrator == 'slurm':
             dashboard_templates = ['clusters', 'jobs']
             # Before anything is written, so a conflict that fails the stack leaves the workspace as it was.
             skipped_dashboards = check_slurm_dashboard_sets(dashboard_templates)
         else:
             dashboard_templates = ['cluster', 'efa', 'training', 'inference', 'tasks']
+            # The assets' registry, like the console installs: every dashboard the add-on version supports. Assets
+            # from before the manifest (or that can't be read) keep the five initial dashboards.
+            try:
+                registry_dir = download_and_extract_assets()
+                manifest = load_dashboard_manifest(registry_dir)
+            except Exception as e:
+                logger.warning(f"No dashboard registry in the assets, creating the initial dashboards: {str(e)}")
 
         # Create data sources with logging
         datasource_result = create_grafana_datasource()
@@ -755,6 +867,9 @@ def on_create():
         response_data["resources"]["folder"] = folder_result
 
         # Create dashboards
+        if manifest:
+            response_data["resources"]["dashboards"] = create_registry_dashboards(manifest, registry_dir)
+            dashboard_templates = []
         for template in dashboard_templates:
             if template in skipped_dashboards:
                 response_data["resources"]["dashboards"].append({

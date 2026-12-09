@@ -1,0 +1,1042 @@
+{
+  "dashboard": {
+    "annotations": {
+      "list": [
+        {
+          "builtIn": 1,
+          "datasource": {
+            "type": "datasource",
+            "uid": "grafana"
+          },
+          "enable": true,
+          "hide": true,
+          "iconColor": "rgba(0, 211, 255, 1)",
+          "name": "Annotations & Alerts",
+          "type": "dashboard"
+        }
+      ]
+    },
+    "editable": true,
+    "fiscalYearStartMonth": 0,
+    "graphTooltip": 1,
+    "links": [
+      {
+        "asDropdown": false,
+        "icon": "external link",
+        "includeVars": false,
+        "keepTime": true,
+        "tags": [
+          "hyperpod"
+        ],
+        "targetBlank": false,
+        "title": "",
+        "tooltip": "",
+        "type": "dashboards",
+        "url": ""
+      }
+    ],
+    "panels": [
+      {
+        "title": "Team Summary",
+        "type": "table",
+        "gridPos": {
+          "h": 10,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto",
+              "cellOptions": {
+                "type": "auto"
+              },
+              "filterable": true,
+              "inspect": false
+            },
+            "mappings": [],
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "cluster_queue"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Team"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Team"
+              },
+              "properties": [
+                {
+                  "id": "custom.displayMode",
+                  "value": "auto"
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "cellHeight": "sm",
+          "footer": {
+            "countRows": false,
+            "enablePagination": true,
+            "fields": [],
+            "reducer": [
+              "sum"
+            ],
+            "show": false
+          },
+          "showHeader": true,
+          "sortBy": []
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "AllocatedGPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "UtilizedGPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(clamp_min(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}) - sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}), 0), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "BorrowedGPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "AllocatedNeuronDevices",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "UtilizedNeuronDevices",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(clamp_min(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}) - sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}), 0), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "BorrowedNeuronDevices",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "AllocatedvCPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "UtilizedvCPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(clamp_min(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}) - sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}), 0), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "BorrowedvCPUs",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_admitted_active_workloads{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "RunningTasks",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_pending_workloads{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "PendingTasks",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "team",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "Time 1": true,
+                "Time 2": true,
+                "Time 3": true,
+                "Time 4": true,
+                "Time 5": true,
+                "Time 6": true,
+                "Time 7": true,
+                "Time 8": true,
+                "Time 9": true,
+                "Time 10": true,
+                "Time 11": true,
+                "cluster_queue": true
+              },
+              "renameByName": {
+                "Value #AllocatedGPUs": "Allocated GPUs",
+                "Value #UtilizedGPUs": "Utilized GPUs",
+                "Value #BorrowedGPUs": "Borrowed GPUs",
+                "Value #AllocatedNeuronDevices": "Allocated Neuron Devices",
+                "Value #UtilizedNeuronDevices": "Utilized Neuron Devices",
+                "Value #BorrowedNeuronDevices": "Borrowed Neuron Devices",
+                "Value #AllocatedvCPUs": "Allocated vCPUs",
+                "Value #UtilizedvCPUs": "Utilized vCPUs",
+                "Value #BorrowedvCPUs": "Borrowed vCPUs",
+                "Value #RunningTasks": "Running Tasks",
+                "Value #PendingTasks": "Pending Tasks",
+                "team": "Team"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "title": "GPU Allocation vs Utilization",
+        "type": "barchart",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 10
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "GPUs",
+              "fillOpacity": 80,
+              "gradientMode": "none",
+              "lineWidth": 1,
+              "showValue": "auto",
+              "barAlignment": -1
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "barWidth": 0.4,
+          "groupWidth": 0.6,
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "orientation": "auto",
+          "showValue": "auto",
+          "stacking": "none",
+          "tooltip": {
+            "mode": "single",
+            "sort": "none"
+          },
+          "xTickLabelRotation": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Allocated",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Utilized",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "team",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "Time 1": true,
+                "Time 2": true,
+                "cluster_queue": true
+              },
+              "renameByName": {
+                "Value #Allocated": "Allocated",
+                "Value #Utilized": "Utilized",
+                "team": "Team"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "title": "vCPU Allocation vs Utilization",
+        "type": "barchart",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 10
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "vCPUs",
+              "fillOpacity": 80,
+              "gradientMode": "none",
+              "lineWidth": 1,
+              "showValue": "auto",
+              "barAlignment": -1
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "barWidth": 0.4,
+          "groupWidth": 0.6,
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "orientation": "auto",
+          "showValue": "auto",
+          "stacking": "none",
+          "tooltip": {
+            "mode": "single",
+            "sort": "none"
+          },
+          "xTickLabelRotation": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Allocated",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Utilized",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "team",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "Time 1": true,
+                "Time 2": true,
+                "cluster_queue": true
+              },
+              "renameByName": {
+                "Value #Allocated": "Allocated",
+                "Value #Utilized": "Utilized",
+                "team": "Team"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "title": "Neuron Device Allocation vs Utilization",
+        "type": "barchart",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 19
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "Neuron Devices",
+              "fillOpacity": 80,
+              "gradientMode": "none",
+              "lineWidth": 1,
+              "showValue": "auto",
+              "barAlignment": -1
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "barWidth": 0.4,
+          "groupWidth": 0.6,
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom"
+          },
+          "orientation": "auto",
+          "showValue": "auto",
+          "stacking": "none",
+          "tooltip": {
+            "mode": "single",
+            "sort": "none"
+          },
+          "xTickLabelRotation": 0
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Allocated",
+            "instant": true,
+            "format": "table"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}), \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{cluster_queue}}",
+            "refId": "Utilized",
+            "instant": true,
+            "format": "table"
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "team",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "Time 1": true,
+                "Time 2": true,
+                "cluster_queue": true
+              },
+              "renameByName": {
+                "Value #Allocated": "Allocated",
+                "Value #Utilized": "Utilized",
+                "team": "Team"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "title": "GPU Utilization % Over Time",
+        "type": "timeseries",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 19
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "Utilization %",
+              "drawStyle": "line",
+              "fillOpacity": 30,
+              "gradientMode": "none",
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "showPoints": "auto",
+              "spanNulls": false
+            },
+            "unit": "percent",
+            "min": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "calcs": []
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}) / sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"nvidia.com/gpu\"}) * 100, \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{team}}",
+            "refId": "GPUUtil",
+            "range": true
+          }
+        ]
+      },
+      {
+        "title": "vCPU Utilization % Over Time",
+        "type": "timeseries",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 28
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "Utilization %",
+              "drawStyle": "line",
+              "fillOpacity": 30,
+              "gradientMode": "none",
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "showPoints": "auto",
+              "spanNulls": false
+            },
+            "unit": "percent",
+            "min": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "calcs": []
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}) / sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"cpu\"}) * 100, \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{team}}",
+            "refId": "CPUUtil",
+            "range": true
+          }
+        ]
+      },
+      {
+        "title": "Neuron Device Utilization % Over Time",
+        "type": "timeseries",
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 28
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisBorderShow": false,
+              "axisCenteredZero": false,
+              "axisLabel": "Utilization %",
+              "drawStyle": "line",
+              "fillOpacity": 30,
+              "gradientMode": "none",
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "showPoints": "auto",
+              "spanNulls": false
+            },
+            "unit": "percent",
+            "min": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "calcs": []
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "label_replace(sum by (cluster_queue) (kueue_cluster_queue_resource_usage{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}) / sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue=~\"$cluster_queue\", cluster_queue!~\".*idle-resource-sharing.*\", flavor=~\"$flavor\", resource=\"aws.amazon.com/neurondevice\"}) * 100, \"team\", \"$1\", \"cluster_queue\", \"hyperpod-ns-(.*)-clusterqueue\")",
+            "legendFormat": "{{team}}",
+            "refId": "NeuronUtil",
+            "range": true
+          }
+        ]
+      },
+      {
+        "datasource": {
+          "uid": "$datasource"
+        },
+        "editable": false,
+        "error": false,
+        "gridPos": {
+          "h": 3,
+          "w": 24,
+          "x": 0,
+          "y": 37
+        },
+        "options": {
+          "code": {
+            "language": "plaintext",
+            "showLineNumbers": false,
+            "showMiniMap": false
+          },
+          "content": "This dashboard requires the [Task Governance addon](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-operate-console-ui-governance-setup-task-governance.html) and Task Governance advanced metrics enabled in [HP Obs addon configuration](https://docs.aws.amazon.com/sagemaker/latest/dg/hyperpod-observability-cluster-metrics.html).",
+          "mode": "markdown"
+        },
+        "pluginVersion": "10.4.1",
+        "targets": [
+          {
+            "datasource": {
+              "uid": "$datasource"
+            },
+            "refId": "A"
+          }
+        ],
+        "title": "Documentation",
+        "type": "text"
+      },
+      {
+        "datasource": {
+          "uid": "$datasource"
+        },
+        "editable": false,
+        "error": false,
+        "gridPos": {
+          "h": 3,
+          "w": 24,
+          "x": 0,
+          "y": 40
+        },
+        "options": {
+          "code": {
+            "language": "plaintext",
+            "showLineNumbers": false,
+            "showMiniMap": false
+          },
+          "content": "Tell us how we can improve your Amazon SageMaker HyperPod observability experience by reporting bugs or submitting feature requests here\nhttps://github.com/aws/amazon-sagemaker-feedback/issues",
+          "mode": "markdown"
+        },
+        "pluginVersion": "10.4.1",
+        "targets": [
+          {
+            "datasource": {
+              "uid": "$datasource"
+            },
+            "refId": "A"
+          }
+        ],
+        "title": "Feedback?",
+        "type": "text"
+      }
+    ],
+    "refresh": "30s",
+    "schemaVersion": 39,
+    "tags": [
+      "hyperpod",
+      "team-metrics",
+      "task-governance",
+      "version-1.0.1"
+    ],
+    "templating": {
+      "list": [
+        {
+          "current": {
+            "selected": false,
+            "text": "cloudwatch-opentelemetry",
+            "value": "cloudwatch-opentelemetry"
+          },
+          "hide": 0,
+          "includeAll": false,
+          "label": "Data Source",
+          "multi": false,
+          "name": "datasource",
+          "options": [],
+          "query": "prometheus",
+          "queryValue": "",
+          "refresh": 1,
+          "regex": "",
+          "skipUrlSync": false,
+          "type": "datasource"
+        },
+        {
+          "current": {},
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "definition": "label_values(kueue_cluster_queue_nominal_quota, \"@resource.aws.sagemaker.hyperpod.cluster.name\")",
+          "hide": 0,
+          "includeAll": false,
+          "label": "Cluster Name",
+          "multi": false,
+          "name": "cluster_name",
+          "options": [],
+          "query": {
+            "qryType": 1,
+            "query": "label_values(kueue_cluster_queue_nominal_quota, \"@resource.aws.sagemaker.hyperpod.cluster.name\")",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "current": {},
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "definition": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.name\"=\"$cluster_name\"}, \"@resource.aws.sagemaker.hyperpod.cluster.id\")",
+          "hide": 0,
+          "includeAll": false,
+          "label": "Cluster ID",
+          "multi": false,
+          "name": "cluster_id",
+          "options": [],
+          "query": {
+            "qryType": 1,
+            "query": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.name\"=\"$cluster_name\"}, \"@resource.aws.sagemaker.hyperpod.cluster.id\")",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "allValue": ".*",
+          "current": {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "definition": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue!~\".*idle-resource-sharing.*\"}, cluster_queue)",
+          "hide": 0,
+          "includeAll": true,
+          "label": "Team",
+          "multi": true,
+          "name": "cluster_queue",
+          "options": [],
+          "query": {
+            "qryType": 1,
+            "query": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\", cluster_queue!~\".*idle-resource-sharing.*\"}, cluster_queue)",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        },
+        {
+          "allValue": ".*",
+          "current": {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "definition": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\"}, flavor)",
+          "hide": 0,
+          "includeAll": true,
+          "label": "Flavor",
+          "multi": true,
+          "name": "flavor",
+          "options": [],
+          "query": {
+            "qryType": 1,
+            "query": "label_values(kueue_cluster_queue_nominal_quota{\"@resource.aws.sagemaker.hyperpod.cluster.id\"=\"$cluster_id\"}, flavor)",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          },
+          "refresh": 2,
+          "regex": "",
+          "skipUrlSync": false,
+          "sort": 1,
+          "type": "query"
+        }
+      ]
+    },
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "timepicker": {},
+    "timezone": "",
+    "title": "Team Metrics",
+    "weekStart": "",
+    "uid": "aws-sm-hp-obs-task-gov-teams-v1_0",
+    "id": null
+  },
+  "message": "1.0.1: pin data source variables for Grafana 12+"
+}

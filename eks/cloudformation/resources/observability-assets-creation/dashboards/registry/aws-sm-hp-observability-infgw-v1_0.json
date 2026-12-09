@@ -1,0 +1,1031 @@
+{
+  "dashboard": {
+    "annotations": {
+      "list": []
+    },
+    "editable": true,
+    "graphTooltip": 1,
+    "panels": [
+      {
+        "type": "row",
+        "title": "Inference Gateway Service Overview",
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "panels": []
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "description": "Percentage of successful requests (2xx) over time.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 1
+        },
+        "title": "Request Availability",
+        "type": "timeseries",
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "clamp_min(sum(rate(http_downstream_rq_xx{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\",envoy_response_code_class=\"2\"}[$interval])) / sum(rate(http_downstream_rq_completed{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\"}[$interval])) * 100, 0)",
+            "legendFormat": "availability %",
+            "range": true,
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "description": "Average end-to-end request time measured at the gateway.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "ms"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 1
+        },
+        "title": "Gateway E2E Request Time — Average",
+        "type": "timeseries",
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "sum(rate(http_downstream_rq_time_sum{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\"}[$interval])) / sum(rate(http_downstream_rq_time_count{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\"}[$interval]))",
+            "legendFormat": "avg",
+            "range": true,
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "description": "p99 end-to-end request time measured at the gateway.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "ms"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 1
+        },
+        "title": "Gateway E2E Request Time — p99",
+        "type": "timeseries",
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "histogram_quantile(0.99, sum(rate(http_downstream_rq_time_bucket{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\"}[$interval])) by (le))",
+            "legendFormat": "p99",
+            "range": true,
+            "refId": "A"
+          }
+        ]
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "description": "Total, successful (2xx), and failed (4xx/5xx) requests",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "reqps"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 9
+        },
+        "title": "Request Rate",
+        "type": "timeseries",
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "sum(rate(http_downstream_rq_completed{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\"}[$interval]))",
+            "legendFormat": "total",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "sum(rate(http_downstream_rq_xx{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\",envoy_response_code_class=\"2\"}[$interval]))",
+            "legendFormat": "success",
+            "range": true,
+            "refId": "B"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "editorMode": "code",
+            "expr": "sum(rate(http_downstream_rq_xx{envoy_http_conn_manager_prefix=\"http-10080\",job=~\"$gateway\",envoy_response_code_class=~\"4|5\"}[$interval]))",
+            "legendFormat": "error",
+            "range": true,
+            "refId": "C"
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "title": "llm-d Scheduler",
+        "collapsed": true,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 22
+        },
+        "panels": [
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Models"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 24
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Deployed llm-d models vs. those with at least one healthy endpoint.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 0,
+              "y": 26
+            },
+            "title": "llm-d — Models (Deployed vs. Ready)",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "count(count by (name) (llm_d_epp_ready_endpoints)) or vector(0)",
+                "legendFormat": "deployed",
+                "range": true,
+                "refId": "A"
+              },
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "count(max by (name) (llm_d_epp_ready_endpoints) > 0) or vector(0)",
+                "legendFormat": "ready",
+                "range": true,
+                "refId": "B"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Per-model request rate at the llm-d scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 8,
+              "y": 26
+            },
+            "title": "llm-d — Requests by Model",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(llm_d_epp_request_total{}[$interval]))",
+                "legendFormat": "{{model_name}}",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Output and input token generation rate per model.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 16,
+              "y": 26
+            },
+            "title": "llm-d — Throughput (Tokens/sec)",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(llm_d_epp_request_output_tokens_sum{}[$interval]))",
+                "legendFormat": "{{model_name}} out",
+                "range": true,
+                "refId": "A"
+              },
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(llm_d_epp_request_input_tokens_sum{}[$interval]))",
+                "legendFormat": "{{model_name}} in",
+                "range": true,
+                "refId": "B"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Latency"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 34
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Average time to first token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 0,
+              "y": 36
+            },
+            "title": "llm-d — Time to First Token (TTFT) — Average",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(llm_d_epp_request_ttft_seconds_sum{streaming=\"true\"}[$interval])) / sum(rate(llm_d_epp_request_ttft_seconds_count{streaming=\"true\"}[$interval]))",
+                "legendFormat": "average",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "p99 time to first token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 6,
+              "y": 36
+            },
+            "title": "llm-d — Time to First Token (TTFT) — p99",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "histogram_quantile(0.99, sum(rate(llm_d_epp_request_ttft_seconds_bucket{streaming=\"true\"}[$interval])) by (le))",
+                "legendFormat": "p99",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Average normalized time per output token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 12,
+              "y": 36
+            },
+            "title": "llm-d — Time per Output Token (TPOT) — Average",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(llm_d_epp_request_ntpot_seconds_sum[$interval])) / sum(rate(llm_d_epp_request_ntpot_seconds_count[$interval]))",
+                "legendFormat": "average",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "p99 normalized time per output token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 18,
+              "y": 36
+            },
+            "title": "llm-d — Time per Output Token (TPOT) — p99",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "histogram_quantile(0.99, sum(rate(llm_d_epp_request_ntpot_seconds_bucket[$interval])) by (le))",
+                "legendFormat": "p99",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Errors"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 44
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Per-model failed requests by error code, at the llm-d scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 46
+            },
+            "title": "llm-d — Errors",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (error_code) (rate(llm_d_epp_request_error_total{}[$interval]))",
+                "legendFormat": "{{error_code}}",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "title": "Default Scheduler",
+        "collapsed": true,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 23
+        },
+        "panels": [
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Models"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 58
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Deployed default-scheduler pools vs. those with at least one ready pod.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 0,
+              "y": 60
+            },
+            "title": "default — Models (Deployed vs. Ready)",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "count(count by (name) (inference_pool_average_queue_size)) or vector(0)",
+                "legendFormat": "deployed",
+                "range": true,
+                "refId": "A"
+              },
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "count(max by (name) (inference_pool_ready_pods) > 0) or vector(0)",
+                "legendFormat": "ready",
+                "range": true,
+                "refId": "B"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Per-model request rate at the default scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 8,
+              "y": 60
+            },
+            "title": "default — Requests by Model",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(inference_objective_request_total{}[$interval]))",
+                "legendFormat": "{{model_name}}",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Output and input token generation rate per model.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 16,
+              "y": 60
+            },
+            "title": "default — Throughput (Tokens/sec)",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(inference_objective_output_tokens_sum{}[$interval]))",
+                "legendFormat": "{{model_name}} out",
+                "range": true,
+                "refId": "A"
+              },
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (model_name) (rate(inference_objective_input_tokens_sum{}[$interval]))",
+                "legendFormat": "{{model_name}} in",
+                "range": true,
+                "refId": "B"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Latency"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 68
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Average end-to-end request duration, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 0,
+              "y": 70
+            },
+            "title": "default — Request Duration — Average",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(inference_objective_request_duration_seconds_sum[$interval])) / sum(rate(inference_objective_request_duration_seconds_count[$interval]))",
+                "legendFormat": "average",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "p99 end-to-end request duration, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 6,
+              "y": 70
+            },
+            "title": "default — Request Duration — p99",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "histogram_quantile(0.99, sum(rate(inference_objective_request_duration_seconds_bucket[$interval])) by (le))",
+                "legendFormat": "p99",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Average normalized time per output token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 12,
+              "y": 70
+            },
+            "title": "default — Time per Output Token (TPOT) — Average",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(inference_objective_normalized_time_per_output_token_seconds_sum[$interval])) / sum(rate(inference_objective_normalized_time_per_output_token_seconds_count[$interval]))",
+                "legendFormat": "average",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "p99 normalized time per output token, measured from the scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "s"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 6,
+              "x": 18,
+              "y": 70
+            },
+            "title": "default — Time per Output Token (TPOT) — p99",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "histogram_quantile(0.99, sum(rate(inference_objective_normalized_time_per_output_token_seconds_bucket[$interval])) by (le))",
+                "legendFormat": "p99",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "transparent": true,
+            "options": {
+              "mode": "markdown",
+              "content": "### Errors"
+            },
+            "gridPos": {
+              "h": 2,
+              "w": 24,
+              "x": 0,
+              "y": 78
+            }
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Per-model failed requests by error code, at the default scheduler.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 80
+            },
+            "title": "default — Errors",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum by (error_code) (rate(inference_objective_request_error_total{}[$interval]))",
+                "legendFormat": "{{error_code}}",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "title": "Model Name Resolution",
+        "collapsed": true,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 92
+        },
+        "panels": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "% of requests where the model name was read from the request body.",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percent",
+                "min": 0,
+                "max": 100
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 0,
+              "y": 93
+            },
+            "title": "Model Name Resolution Success Rate",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "clamp_min(sum(rate(bbr_success_total{resource_name=~\"$gateway\"}[$interval])) / (sum(rate(bbr_success_total{resource_name=~\"$gateway\"}[$interval])) + (sum(rate(bbr_model_not_in_body_total{resource_name=~\"$gateway\"}[$interval])) or vector(0)) + (sum(rate(bbr_model_not_parsed_total{resource_name=~\"$gateway\"}[$interval])) or vector(0))) * 100, 0)",
+                "legendFormat": "success %",
+                "range": true,
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "${datasource}"
+            },
+            "description": "Requests where the model name could not be resolved from the body, split by cause (no model field vs. unparseable body).",
+            "fieldConfig": {
+              "defaults": {
+                "unit": "reqps"
+              }
+            },
+            "gridPos": {
+              "h": 8,
+              "w": 8,
+              "x": 8,
+              "y": 93
+            },
+            "title": "Model Name Resolution Failures",
+            "type": "timeseries",
+            "targets": [
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(bbr_model_not_in_body_total{resource_name=~\"$gateway\"}[$interval]))",
+                "legendFormat": "no model field",
+                "range": true,
+                "refId": "A"
+              },
+              {
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "${datasource}"
+                },
+                "editorMode": "code",
+                "expr": "sum(rate(bbr_model_not_parsed_total{resource_name=~\"$gateway\"}[$interval]))",
+                "legendFormat": "unparseable body",
+                "range": true,
+                "refId": "B"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "links": [
+      {
+        "asDropdown": false,
+        "icon": "external link",
+        "includeVars": false,
+        "keepTime": true,
+        "tags": [
+          "hyperpod"
+        ],
+        "targetBlank": false,
+        "title": "",
+        "tooltip": "",
+        "type": "dashboards",
+        "url": ""
+      }
+    ],
+    "schemaVersion": 39,
+    "tags": [
+      "inferencegateway",
+      "observability",
+      "customer",
+      "hyperpod",
+      "version-1.0.1"
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "datasource",
+          "type": "datasource",
+          "query": "prometheus",
+          "hide": 2,
+          "current": {
+            "selected": false,
+            "text": "prometheus",
+            "value": "prometheus"
+          },
+          "refresh": 1
+        },
+        {
+          "name": "gateway",
+          "label": "Gateway",
+          "type": "query",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "query": {
+            "qryType": 1,
+            "query": "label_values(bbr_success_total, resource_name)",
+            "refId": "PrometheusVariableQueryEditor-VariableQuery"
+          },
+          "includeAll": true,
+          "multi": true,
+          "hide": 0,
+          "refresh": 2
+        },
+        {
+          "name": "interval",
+          "label": "Interval",
+          "type": "custom",
+          "query": "1m,2m,5m,10m,15m",
+          "current": {},
+          "hide": 0
+        }
+      ]
+    },
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "title": "Inference Gateway",
+    "uid": "aws-sm-hp-observability-infgw-v1_0",
+    "version": 1,
+    "id": null
+  },
+  "folderUid": "aws-sm-hp-observability-inference",
+  "message": "1.0.1: pin data source variables for Grafana 12+"
+}

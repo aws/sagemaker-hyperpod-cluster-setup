@@ -1326,6 +1326,8 @@ Resources:
           ORCHESTRATOR_TYPE: eks
           HYPERPOD_CLUSTER_NAME:
             Ref: HyperPodClusterName
+          OBSERVABILITY_ADDON_VERSION:
+            Ref: ObservabilityAddonVersion
       FunctionName:
         Fn::Sub: ${ResourceNamePrefix}-grafunc
       Handler: lambda_function.lambda_handler
