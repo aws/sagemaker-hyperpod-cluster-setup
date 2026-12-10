@@ -13,6 +13,7 @@ Metadata:
         Parameters:
           - EKSClusterName
           - HyperPodClusterName
+          - DeleteFileSystemWithCluster
       - Label:
           default: Networking
         Parameters:
@@ -51,6 +52,8 @@ Metadata:
         default: EKS Cluster Name
       HyperPodClusterName:
         default: HyperPod Cluster Name
+      DeleteFileSystemWithCluster:
+        default: Delete File System With Cluster
       FsxFileSystemId:
         default: Existing FSx File System ID
       InstallFsxCsiDriver:
@@ -71,10 +74,10 @@ Parameters:
     Type: String
     Default: ''
     Description: >-
-      Prefix for the Lambda function, layer and IAM policies this template creates, and for the Name tag of a new file
-      system. Leave empty to derive a per-stack prefix from the stack ID (names) and the HyperPod cluster name (tags),
-      so storage can be added to several clusters in one account and region. If set, it must be unique per stack and
-      differ from the cluster setup stack prefix.
+      Prefix for the Lambda functions, layer, IAM roles and EventBridge rule this template creates, and for the Name tag
+      of a new file system. Leave empty to derive a per-stack prefix from the stack ID (names) and the HyperPod cluster
+      name (tags), so storage can be added to several clusters in one account and region. If set, it must be unique per
+      stack and differ from the cluster setup stack prefix.
     MaxLength: 53
   EKSClusterName:
     Type: String
@@ -82,6 +85,15 @@ Parameters:
   HyperPodClusterName:
     Type: String
     Description: Name of the SageMaker HyperPod cluster. Written as a tag on a newly created file system.
+  DeleteFileSystemWithCluster:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Whether to delete this stack, and the file system it created, when the HyperPod cluster is deleted. An existing
+      file system attached with FsxFileSystemId is never deleted.
   PrivateSubnetIds:
     Type: String
     Description: Comma-separated private subnet IDs of the HyperPod cluster.
@@ -107,7 +119,11 @@ Parameters:
   StorageCapacity:
     Type: Number
     Default: 1200
-    Description: Storage capacity of a new file system in GiB. Grow it later from the FSx console.
+    Description: >-
+      Storage capacity of a new file system in GiB. Must be a valid Lustre size for the chosen configuration: 1200, 2400
+      or a multiple of 2400 GiB; with EFA, the throughput tier has its own minimum and step. Can be grown later from the
+      Amazon FSx console.
+    MinValue: 1200
   PerUnitStorageThroughput:
     Type: Number
     Default: 250
@@ -182,69 +198,6 @@ Conditions:
           - Fn::Equals:
               - Ref: FsxAvailabilityZoneId
               - ''
-Rules:
-  FsxStorageCapacityIsMinimum:
-    RuleCondition:
-      Fn::And:
-        - Fn::Equals:
-            - Ref: FsxFileSystemId
-            - ''
-        - Fn::Not:
-            - Fn::Equals:
-                - Ref: EfaEnabled
-                - 'true'
-    Assertions:
-      - Assert:
-          Fn::Equals:
-            - Ref: StorageCapacity
-            - '1200'
-        AssertDescription: >-
-          StorageCapacity must be 1200 when HyperPod creates the file system. Increase the capacity from the Amazon FSx
-          console after creation, or set FsxFileSystemId to attach an existing file system.
-  FsxEfaStorageCapacityIsMinimum:
-    RuleCondition:
-      Fn::And:
-        - Fn::Equals:
-            - Ref: FsxFileSystemId
-            - ''
-        - Fn::Equals:
-            - Ref: EfaEnabled
-            - 'true'
-    Assertions:
-      - Assert:
-          Fn::Or:
-            - Fn::And:
-                - Fn::Equals:
-                    - Ref: PerUnitStorageThroughput
-                    - '125'
-                - Fn::Equals:
-                    - Ref: StorageCapacity
-                    - '38400'
-            - Fn::And:
-                - Fn::Equals:
-                    - Ref: PerUnitStorageThroughput
-                    - '250'
-                - Fn::Equals:
-                    - Ref: StorageCapacity
-                    - '19200'
-            - Fn::And:
-                - Fn::Equals:
-                    - Ref: PerUnitStorageThroughput
-                    - '500'
-                - Fn::Equals:
-                    - Ref: StorageCapacity
-                    - '9600'
-            - Fn::And:
-                - Fn::Equals:
-                    - Ref: PerUnitStorageThroughput
-                    - '1000'
-                - Fn::Equals:
-                    - Ref: StorageCapacity
-                    - '4800'
-        AssertDescription: >-
-          With EFA, StorageCapacity must be the minimum for the throughput tier: 38400, 19200, 9600 or 4800 for
-          PerUnitStorageThroughput 125, 250, 500 or 1000. Increase the capacity from the Amazon FSx console after
-          creation, or set FsxFileSystemId to attach an existing file system.
 Resources:
   FsxFilesystemStack:
     Type: AWS::CloudFormation::Stack
@@ -293,6 +246,7 @@ Resources:
         EfaEnabled:
           Ref: EfaEnabled
     DependsOn:
+      - FsxStorageDeleteRole
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxFilesystemStack
@@ -357,9 +311,335 @@ Resources:
         InstallFsxCsiDriver:
           Ref: InstallFsxCsiDriver
     DependsOn:
+      - FsxStorageDeleteRole
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxK8sIntegrationStack
+  FsxStorageDeleteRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName:
+        Fn::Sub:
+          - ${Prefix}-FsxDelete
+          - Prefix:
+              Fn::If:
+                - HasResourceNamePrefixCondition
+                - Ref: ResourceNamePrefix
+                - Fn::Join:
+                    - ''
+                    - - hp-storage-
+                      - Fn::Select:
+                          - 2
+                          - Fn::Split:
+                              - /
+                              - Ref: AWS::StackId
+      AssumeRolePolicyDocument:
+        Version: 2012-10-17
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DeleteOwnStack
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Sid: OwnStack
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DeleteStack
+                Resource:
+                  Ref: AWS::StackId
+              - Sid: NestedStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DeleteStack
+                Resource:
+                  - Fn::Sub: >-
+                      arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}-FsxFilesystemStack-*/*
+                  - Fn::Sub: >-
+                      arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}-FsxK8sIntegrationStack-*/*
+              - Sid: OwnFileSystem
+                Effect: Allow
+                Action:
+                  - fsx:DeleteFileSystem
+                  - fsx:ListTagsForResource
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:fsx:${AWS::Region}:${AWS::AccountId}:file-system/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/aws-sagemaker-hyperpod-cluster-name:
+                      Ref: HyperPodClusterName
+              - Sid: DescribeFileSystems
+                Effect: Allow
+                Action: fsx:DescribeFileSystems
+                Resource: '*'
+              - Sid: CsiDriverAddon
+                Effect: Allow
+                Action:
+                  - eks:DescribeAddon
+                  - eks:DeleteAddon
+                Resource:
+                  Fn::Sub: >-
+                    arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:addon/${EKSClusterName}/aws-fsx-csi-driver/*
+              - Sid: CustomResourceAccessEntry
+                Effect: Allow
+                Action:
+                  - eks:DescribeAccessEntry
+                  - eks:ListAssociatedAccessPolicies
+                  - eks:DeleteAccessEntry
+                Resource:
+                  Fn::Sub: >-
+                    arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:access-entry/${EKSClusterName}/role/${AWS::AccountId}/*-FsxCustomResourceRole-*/*
+              - Sid: CustomResourceLayer
+                Effect: Allow
+                Action:
+                  - lambda:GetLayerVersion
+                  - lambda:DeleteLayerVersion
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:layer:${Prefix}-fsx-layer1:*
+                    - Prefix:
+                        Fn::If:
+                          - HasResourceNamePrefixCondition
+                          - Ref: ResourceNamePrefix
+                          - Fn::Join:
+                              - ''
+                              - - hp-storage-
+                                - Fn::Select:
+                                    - 2
+                                    - Fn::Split:
+                                        - /
+                                        - Ref: AWS::StackId
+              - Sid: CustomResourceFunction
+                Effect: Allow
+                Action:
+                  - lambda:GetFunction*
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:ListTags
+                  - lambda:InvokeFunction
+                  - lambda:DeleteFunction
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Prefix}fsxfunc1
+                    - Prefix:
+                        Fn::If:
+                          - HasResourceNamePrefixCondition
+                          - Ref: ResourceNamePrefix
+                          - Fn::Join:
+                              - ''
+                              - - hp-storage-
+                                - Fn::Select:
+                                    - 2
+                                    - Fn::Split:
+                                        - /
+                                        - Ref: AWS::StackId
+              - Sid: GeneratedNameFunctions
+                Effect: Allow
+                Action:
+                  - lambda:GetFunction*
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:ListTags
+                  - lambda:InvokeFunction
+                  - lambda:DeleteFunction
+                Resource:
+                  - Fn::Sub: arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*-FsxHelperFunction-*
+                  - Fn::Sub: arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*-StackTelemetryFunction-*
+                Condition:
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia:
+                      - cloudformation.amazonaws.com
+              - Sid: OwnFunction
+                Effect: Allow
+                Action:
+                  - lambda:GetFunction*
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:ListTags
+                  - lambda:GetPolicy
+                  - lambda:RemovePermission
+                  - lambda:DeleteFunction
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Prefix}-FsxDelete
+                    - Prefix:
+                        Fn::If:
+                          - HasResourceNamePrefixCondition
+                          - Ref: ResourceNamePrefix
+                          - Fn::Join:
+                              - ''
+                              - - hp-storage-
+                                - Fn::Select:
+                                    - 2
+                                    - Fn::Split:
+                                        - /
+                                        - Ref: AWS::StackId
+              - Sid: OwnRule
+                Effect: Allow
+                Action:
+                  - events:DescribeRule
+                  - events:ListTargetsByRule
+                  - events:RemoveTargets
+                  - events:DeleteRule
+                Resource:
+                  Fn::Sub:
+                    - arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-FsxDelete
+                    - Prefix:
+                        Fn::If:
+                          - HasResourceNamePrefixCondition
+                          - Ref: ResourceNamePrefix
+                          - Fn::Join:
+                              - ''
+                              - - hp-storage-
+                                - Fn::Select:
+                                    - 2
+                                    - Fn::Split:
+                                        - /
+                                        - Ref: AWS::StackId
+              - Sid: Roles
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
+                  - iam:DeleteRolePolicy
+                  - iam:DeleteRole
+                Resource:
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-FsxLambdaExecutionRole-*
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-FsxCustomResourceRole-*
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-StackTelemetryRole-*
+                Condition:
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia:
+                      - cloudformation.amazonaws.com
+              - Sid: RoleManagedPolicy
+                Effect: Allow
+                Action: iam:DetachRolePolicy
+                Resource:
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-FsxLambdaExecutionRole-*
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-FsxCustomResourceRole-*
+                  - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*-StackTelemetryRole-*
+                Condition:
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia:
+                      - cloudformation.amazonaws.com
+                  ArnEquals:
+                    iam:PolicyARN:
+                      Fn::Sub: arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: Retain
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteRole
+  FsxStorageDeleteFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName:
+        Fn::Sub:
+          - ${Prefix}-FsxDelete
+          - Prefix:
+              Fn::If:
+                - HasResourceNamePrefixCondition
+                - Ref: ResourceNamePrefix
+                - Fn::Join:
+                    - ''
+                    - - hp-storage-
+                      - Fn::Select:
+                          - 2
+                          - Fn::Split:
+                              - /
+                              - Ref: AWS::StackId
+      Handler: lambda_function.lambda_handler
+      Role:
+        Fn::GetAtt:
+          - FsxStorageDeleteRole
+          - Arn
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 128
+      Code:
+        S3Bucket:
+          Fn::If:
+            - CustomBucketCondition
+            - Ref: CustomBucketName
+            - Fn::Sub: aws-sagemaker-hyperpod-cluster-setup-${AWS::Region}-${Stage}
+        S3Key:
+          Fn::Sub: resources/artifacts/fsx-storage-addon-delete-lambda-function.zip
+      Environment:
+        Variables:
+          STACK_ID:
+            Ref: AWS::StackId
+          HYPERPOD_CLUSTER_NAME:
+            Ref: HyperPodClusterName
+          DELETE_FILE_SYSTEM_WITH_CLUSTER:
+            Ref: DeleteFileSystemWithCluster
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteFunction
+  FsxStorageDeleteRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name:
+        Fn::Sub:
+          - ${Prefix}-FsxDelete
+          - Prefix:
+              Fn::If:
+                - HasResourceNamePrefixCondition
+                - Ref: ResourceNamePrefix
+                - Fn::Join:
+                    - ''
+                    - - hp-storage-
+                      - Fn::Select:
+                          - 2
+                          - Fn::Split:
+                              - /
+                              - Ref: AWS::StackId
+      Description:
+        Fn::Sub: >-
+          Deletes storage stack ${AWS::StackName} when HyperPod cluster ${HyperPodClusterName} is deleted, if
+          DeleteFileSystemWithCluster is true
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.sagemaker
+        detail-type:
+          - SageMaker HyperPod Cluster State Change
+        detail:
+          ClusterName:
+            - Ref: HyperPodClusterName
+          ClusterStatus:
+            - Deleting
+      Targets:
+        - Id: FsxStorageDeleteFunction
+          Arn:
+            Fn::GetAtt:
+              - FsxStorageDeleteFunction
+              - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteRule
+  FsxStorageDeletePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: FsxStorageDeleteFunction
+      Principal: events.amazonaws.com
+      SourceArn:
+        Fn::GetAtt:
+          - FsxStorageDeleteRule
+          - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeletePermission
   StackTelemetryRole:
     Type: AWS::IAM::Role
     Properties:
@@ -437,6 +717,8 @@ Resources:
       Phase: Start
       Enabled:
         Ref: SendUsageData
+    DependsOn:
+      - FsxStorageDeleteRole
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetry
   StackTelemetryEnd:
@@ -452,6 +734,10 @@ Resources:
       WaitFor:
         - Ref: FsxFilesystemStack
         - Ref: FsxK8sIntegrationStack
+        - Ref: FsxStorageDeleteRole
+        - Ref: FsxStorageDeleteFunction
+        - Ref: FsxStorageDeleteRule
+        - Ref: FsxStorageDeletePermission
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetryEnd
 Outputs:

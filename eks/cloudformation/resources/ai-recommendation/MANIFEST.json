@@ -1,36 +1,36 @@
 {
-  "cpsCommit": "086fa079cf86c3d802781f7ca82133eac1072125",
+  "cpsCommit": "628f43547796f63b1fb71e8ec5321c7400a91bf6",
   "cpsDirty": false,
-  "onboardingVersion": 1,
-  "sourceSha256": "8d259eed20e0659cc2e38193aa588d2dfcb020cf571fa6ff3a4e341d1a2a610b",
+  "onboardingVersion": 2,
+  "sourceSha256": "373be71a0be8df23c7cb26c51073be7e3beeb5738da412c82dcbdf786a8a7314",
   "files": [
     {
       "path": "ap-northeast-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "ed911ecea98b54a581347ca4fc27d7e4d65c57289cef25150a56ab6d41abc3a0"
+      "sha256": "6d4bcebdca9f4edc69e0f0e58ecf3ee1c55a23e5cb63da9cffc7d39f15a2d970"
     },
     {
       "path": "ap-southeast-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "1a87b9b10c905f9774389e3f34dfa31f784367406286adcd5c817dbc78b8c2f8"
+      "sha256": "fff39a33aca32062299d884133daa415da013983d1aef3171995c9d6ee873701"
     },
     {
       "path": "eu-central-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "aaf899ba6546b1b10143286d384f60ebada55f74d837d03b74b57815c0cbe993"
+      "sha256": "48dbd80a475c44684bc2158e84950f16c518ea69a33a260dc6b2946508a4aff3"
     },
     {
       "path": "eu-west-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "e7c0e3e4ce8fbc0cfed4cac31a5f3bb17aa8ff5f5fcbb485fc1d048fcbc8001e"
+      "sha256": "48022157db6f7c0f6e0813bb1982291801696106dc4fb0f4eab10c55f9e7deea"
     },
     {
       "path": "us-east-1/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "f1a21d0fb94e52688bb57ef04c649e42203dc2af144073786753dfa27c8729f3"
+      "sha256": "dfab9874a7cab112d166ae247ca8d472a944f729e06905d1424265d1df67c66c"
     },
     {
       "path": "us-east-2/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "95d165ab08bb0c5ff73435a1004f4abd059ac8cb0137152e8e69b3a594ebf0a1"
+      "sha256": "06e578c3b6c183c9b00f07888165b7b015c96e184291c2dda69eb6790a7035b8"
     },
     {
       "path": "us-west-2/sagemaker-ai-recommendation-hyperpod-cluster.template.json",
-      "sha256": "5062d79042a727145de3d1d8d0f405a34a98405c531c759eda7eefec0a1943f4"
+      "sha256": "30bfc125d7f432f91b276e8e3757e001344bf46e646bd596f807aec57f5c084a"
     }
   ]
 }
