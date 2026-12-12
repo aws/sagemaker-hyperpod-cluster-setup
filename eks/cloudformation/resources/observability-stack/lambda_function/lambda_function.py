@@ -10,7 +10,8 @@ def lambda_handler(event, context):
     """
     Handle CloudFormation custom resource requests for managing SageMaker HyperPod Observability
     """
-    try: 
+    try:
+        reject_untrusted_invocation(event)
         print(f'boto3 version: {boto3.__version__}')
         print(f'botocore version: {botocore.__version__}')
         request_type = event['RequestType']
@@ -56,6 +57,18 @@ def lambda_handler(event, context):
 def failure_reason(error, context):
     """The reason for a FAILED response, shown in the stack events: the error and the log stream, within CloudFormation's limit."""
     return f"{str(error)[:800]} (log stream: {getattr(context, 'log_stream_name', '-')})"
+
+def reject_untrusted_invocation(event):
+    """Defense in depth: reject an invocation that is not this stack's CloudFormation custom-resource lifecycle, so a
+    principal that can only invoke the function cannot drive it directly. EXPECTED_STACK_ID is set by the stack that
+    deploys this function; a genuine custom-resource event carries the same StackId and a ResponseURL. The real
+    control against a forged event is that the template URL comes from the environment, not the event (on_create and
+    on_update). When EXPECTED_STACK_ID is unset (unit tests), the check is skipped."""
+    expected_stack_id = os.environ.get('EXPECTED_STACK_ID')
+    if not expected_stack_id:
+        return
+    if event.get('StackId') != expected_stack_id or not event.get('ResponseURL'):
+        raise ValueError('Invocation is not a CloudFormation custom-resource request for this stack')
 
 OPTIONAL_PARAMETERS = ['HyperPodClusterName', 'MetricsDestination', 'ObservabilityAddonVersion', 'HostProfiling']
 
@@ -122,7 +135,10 @@ def on_create(event):
         }
         props = event.get('ResourceProperties', {})
         stack_name = props.get('ResourceNamePrefix') + "-ObservabilityStack"
-        template_url = props.get('StackTemplateUrl')
+        # The template to deploy comes from the function's environment, set by the stack, not from the invocation
+        # event: a caller must not be able to point the function at an arbitrary template and have it created with
+        # the function's permissions (see reject_untrusted_invocation).
+        template_url = os.environ['STACK_TEMPLATE_URL']
         subnet_string = props.get('PrivateSubnetIds')
 
         cfn = boto3.client('cloudformation')
@@ -271,7 +287,10 @@ def on_update(event):
         print(f"Request received for Updation of CFN")
         props = event.get('ResourceProperties', {})
         stack_name = props.get('ResourceNamePrefix') + "-ObservabilityStack"
-        template_url = props.get('StackTemplateUrl')
+        # The template to deploy comes from the function's environment, set by the stack, not from the invocation
+        # event: a caller must not be able to point the function at an arbitrary template and have it created with
+        # the function's permissions (see reject_untrusted_invocation).
+        template_url = os.environ['STACK_TEMPLATE_URL']
         subnet_string = props.get('PrivateSubnetIds')
 
         cfn = boto3.client('cloudformation')

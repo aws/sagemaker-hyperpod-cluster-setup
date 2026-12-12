@@ -12,6 +12,13 @@ from lambda_function import on_create, on_update  # noqa: E402
 
 
 class TestHyperPodClusterNameParameter(unittest.TestCase):
+    def setUp(self):
+        # The function reads the template to deploy from its environment; pin it per-test (with cleanup) so the
+        # suite does not depend on import order, where another module's module-level env assignment could win.
+        env = patch.dict(os.environ, {'STACK_TEMPLATE_URL': 'https://example.com/observability-template.yaml'})
+        env.start()
+        self.addCleanup(env.stop)
+
     def _event(self, **properties):
         return {
             'ResourceProperties': {

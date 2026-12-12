@@ -14,6 +14,12 @@ from lambda_function import lambda_handler  # noqa: E402
 
 class TestPhysicalResourceId(unittest.TestCase):
     def setUp(self):
+        # Pin the template URL per-test (with cleanup) so the suite does not depend on import order.
+        # EXPECTED_STACK_ID is intentionally left unset so the invocation-source check is skipped here;
+        # it is exercised in test_invocation_source_and_template_url.py.
+        env = patch.dict(os.environ, {'STACK_TEMPLATE_URL': 'https://example.com/observability-template.yaml'})
+        env.start()
+        self.addCleanup(env.stop)
         lambda_function.cfnresponse.send.reset_mock()
         self.context = Mock(log_stream_name='2026/10/13/[$LATEST]new-stream')
         self.cloudformation = Mock()
