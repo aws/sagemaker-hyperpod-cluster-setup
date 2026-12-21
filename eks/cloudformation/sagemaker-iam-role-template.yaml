@@ -271,8 +271,22 @@ Resources:
                   - ec2:DescribeVpcs
                   - ec2:DescribeDhcpOptions
                   - ec2:DescribeSecurityGroups
-                  - ec2:DetachNetworkInterface
                 Resource: '*'
+              - Sid: DetachNetworkInterfaceFromHyperPodInstance
+                Effect: Allow
+                Action:
+                  - ec2:DetachNetworkInterface
+                Resource: arn:aws:ec2:*:*:instance/*
+              - Sid: DetachNetworkInterfaceInClusterVpc
+                Effect: Allow
+                Action:
+                  - ec2:DetachNetworkInterface
+                Resource:
+                  Fn::Sub: arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                Condition:
+                  ArnEquals:
+                    ec2:Vpc:
+                      Fn::Sub: arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${VpcId}
               - Effect: Allow
                 Action:
                   - ecr:BatchCheckLayerAvailability

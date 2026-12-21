@@ -268,6 +268,28 @@ class TestLauncher(unittest.TestCase):
         self.assertIn(f'still targets {old_cluster_arn}', logs.output[0])
         self.assertEqual(self.cloudformation.method_calls, [])
 
+    def test_logs_the_event_without_the_grafana_workspace_users(self, _sleep):
+        users = '[{"id":"0a1b2c3d-aaaa-bbbb-cccc-ddddeeeeffff","type":"SSO_USER","role":"VIEWER"}]'
+        e = event('Update', SETUP_STACK_ID)
+        e['ResourceProperties']['Parameters']['GrafanaWorkspaceUsers'] = users
+        e['OldResourceProperties'] = {**e['ResourceProperties'], 'Parameters': {'GrafanaWorkspaceUsers': users}}
+        with self.assertLogs(lambda_function.logger, level='INFO') as logs:
+            self.run_handler(e)
+        received = next(line for line in logs.output if 'Received event' in line)
+        self.assertNotIn('0a1b2c3d', received)
+        self.assertNotIn('https://cfn.example/response', received)
+        self.assertIn('"VpcId": "vpc-1"', received)
+        self.assertEqual(received.count('"GrafanaWorkspaceUsers": "<redacted>"'), 2)
+        # The setup stack still gets them.
+        self.assertEqual(e['ResourceProperties']['Parameters']['GrafanaWorkspaceUsers'], users)
+
+    def test_logs_an_empty_grafana_workspace_users_as_it_is(self, _sleep):
+        e = event()
+        e['ResourceProperties']['Parameters']['GrafanaWorkspaceUsers'] = ''
+        with self.assertLogs(lambda_function.logger, level='INFO') as logs:
+            self.run_handler(e)
+        self.assertIn('"GrafanaWorkspaceUsers": ""', next(line for line in logs.output if 'Received event' in line))
+
     # --- Delete ---
 
     def test_delete_deletes_the_setup_stack_and_waits_until_it_is_gone(self, sleep):

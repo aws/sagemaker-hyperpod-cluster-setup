@@ -634,6 +634,19 @@ Parameters:
     Type: String
     Default: ''
     Description: Existing Grafana role ARN.
+  GrafanaWorkspaceUsers:
+    Type: String
+    Default: ''
+    Description: >-
+      IAM Identity Center users and groups to add to the Amazon Managed Grafana workspace that this stack creates. Enter
+      a compact JSON array of up to 3,500 characters, which allows up to 38 entries with 47-character IDs. Set this
+      parameter only when you create the stack. A stack update doesn't add users or groups, and on a stack created
+      before this parameter existed, setting it in an update rolls the update back. When this stack is part of a cluster
+      stack, the whole cluster stack update rolls back, including your other changes in it. The stack ignores this
+      parameter if you use an existing workspace. If a user or group can't be assigned, the stack doesn't fail. To add
+      users and groups later, use the workspace page in the Amazon Managed Grafana console. Use this format:
+      [{"id":"<user or group ID>","type":"SSO_USER"|"SSO_GROUP","role":"ADMIN"|"EDITOR"|"VIEWER"}]
+    MaxLength: 3500
   NodeMetricLevel:
     Type: String
     Default: BASIC
@@ -1003,6 +1016,13 @@ Resources:
                 - AccountingDatabaseStack
                 - Outputs.AccountingDatabaseSecretArn
             - Ref: AccountingDatabaseSecretArn
+        VpcId:
+          Fn::If:
+            - CreateVPCStackCondition
+            - Fn::GetAtt:
+                - VPCStack
+                - Outputs.VpcId
+            - Ref: VpcId
     DependsOn:
       - StackTelemetry
     Metadata:
@@ -1355,6 +1375,8 @@ Resources:
           Ref: CreateGrafanaRole
         GrafanaRole:
           Ref: GrafanaRole
+        GrafanaWorkspaceUsers:
+          Ref: GrafanaWorkspaceUsers
         NodeMetricLevel:
           Ref: NodeMetricLevel
         AcceleratedComputeMetricLevel:
@@ -2140,6 +2162,8 @@ Resources:
           Ref: CreateGrafanaRole
         GrafanaRole:
           Ref: GrafanaRole
+        GrafanaWorkspaceUsers:
+          Ref: GrafanaWorkspaceUsers
         NodeMetricLevel:
           Ref: NodeMetricLevel
         AcceleratedComputeMetricLevel:

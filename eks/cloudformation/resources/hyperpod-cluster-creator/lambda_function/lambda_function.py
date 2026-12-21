@@ -5,6 +5,8 @@ import os
 import json
 import yaml
 
+from urllib.parse import quote
+
 from botocore.exceptions import ClientError
 
 class NoAliasDumper(yaml.SafeDumper):
@@ -621,10 +623,31 @@ def delete_hyperpod_cluster():
         raise
 
 
+def empty_versioned_bucket(s3, bucket):
+    objects = []
+    try:
+        for page in s3.get_paginator('list_object_versions').paginate(Bucket=bucket):
+            for obj in page.get('Versions', []) + page.get('DeleteMarkers', []):
+                objects.append({'Key': obj['Key'], 'VersionId': obj['VersionId']})
+    except ClientError as e:
+        if e.response['Error']['Code'] == 'NoSuchBucket':
+            return
+        raise
+    for i in range(0, len(objects), 1000):
+        response = s3.delete_objects(Bucket=bucket, Delete={'Objects': objects[i:i + 1000], 'Quiet': True})
+        if response.get('Errors'):
+            raise RuntimeError(f"Failed to empty s3://{bucket}: {response['Errors'][:3]}")
+
+
 def on_delete(event):
     """
     Handle Delete request to clean up files created during cluster creation
     """
+    # Raises so the stack delete fails and can be retried, instead of leaving the bucket undeletable
+    template_bucket = os.environ.get('CLUSTER_TEMPLATE_BUCKET_NAME')
+    if template_bucket:
+        empty_versioned_bucket(boto3.client('s3'), template_bucket)
+
     try:
         s3 = boto3.client('s3')
         bucket = os.environ.get('S3_BUCKET_NAME')
@@ -636,6 +659,8 @@ def on_delete(event):
         
         # Delete the cluster template yaml file
         template_key = 'hyperpod-cluster-template.yaml'
+
+        # Stacks created before the template moved to its own bucket left it in the lifecycle bucket
         try:
             s3.delete_object(Bucket=bucket, Key=template_key)
             deleted_files.append(f"s3://{bucket}/{template_key}")
@@ -924,8 +949,14 @@ def generate_cluster_template_yaml(create_params, cluster_name):
 
 def upload_cluster_template_to_s3(yaml_str):
     s3 = boto3.client('s3')
-    bucket = os.environ['S3_BUCKET_NAME']
+    bucket = os.environ['CLUSTER_TEMPLATE_BUCKET_NAME']
     key = 'hyperpod-cluster-template.yaml'
 
-    s3.put_object(Bucket=bucket, Key=key, Body=yaml_str.encode('utf-8'), ContentType='text/yaml')
-    return f"https://{bucket}.s3.amazonaws.com/{key}"
+    response = s3.put_object(Bucket=bucket, Key=key, Body=yaml_str.encode('utf-8'), ContentType='text/yaml')
+    version_id = response.get('VersionId')
+    if not version_id or version_id == 'null':
+        raise RuntimeError(
+            f"S3 bucket {bucket} must have versioning enabled so the generated cluster template "
+            "can be pinned to the exact object version that was uploaded."
+        )
+    return f"https://{bucket}.s3.amazonaws.com/{key}?versionId={quote(version_id, safe='')}"

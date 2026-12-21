@@ -201,6 +201,22 @@ Conditions:
           - Ref: SetupStackTag
           - ''
 Resources:
+  ClusterTemplateBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+    Metadata:
+      aws:cdk:path: SlurmHyperPodClusterCfnTemplate/ClusterTemplateBucket
   HyperPodClusterCustomResourceRole:
     Type: AWS::IAM::Role
     Properties:
@@ -244,6 +260,25 @@ Resources:
                       - arn:aws:s3:::${S3BucketName}/*
                       - S3BucketName:
                           Ref: S3BucketName
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
+                Resource:
+                  - Fn::Join:
+                      - ''
+                      - - Fn::GetAtt:
+                            - ClusterTemplateBucket
+                            - Arn
+                        - /*
+              - Effect: Allow
+                Action:
+                  - s3:ListBucketVersions
+                Resource:
+                  - Fn::GetAtt:
+                      - ClusterTemplateBucket
+                      - Arn
               - Effect: Allow
                 Action:
                   - iam:PassRole
@@ -292,6 +327,8 @@ Resources:
             Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/${SageMakerIAMRoleName}
           S3_BUCKET_NAME:
             Ref: S3BucketName
+          CLUSTER_TEMPLATE_BUCKET_NAME:
+            Ref: ClusterTemplateBucket
           ON_CREATE_PATH:
             Ref: OnCreatePath
           ON_INIT_COMPLETE_PATH:

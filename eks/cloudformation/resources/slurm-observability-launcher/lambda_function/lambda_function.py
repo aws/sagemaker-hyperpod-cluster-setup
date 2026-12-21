@@ -28,6 +28,8 @@ logger.setLevel(logging.INFO)
 SETUP_STACK_TAG = 'hyperpod-cluster-extensions-stack'
 # The tag's value when the setup stack couldn't be started, instead of 'pending'.
 NOT_CREATED_TAG_VALUE = 'not-created'
+# Passed on to the setup stack but not logged: IAM Identity Center user and group IDs.
+REDACTED_PARAMETERS = ('GrafanaWorkspaceUsers',)
 CAPABILITIES = ['CAPABILITY_IAM', 'CAPABILITY_NAMED_IAM', 'CAPABILITY_AUTO_EXPAND']
 STACK_ID_PATTERN = re.compile(r'arn:aws[a-z-]*:cloudformation:[a-z0-9-]+:\d{12}:stack/[^/]+/.+')
 # Every call gives up quickly, so a slow API never keeps the response to CloudFormation waiting past the timeout.
@@ -249,8 +251,19 @@ def respond(event, context, status, physical_id, data, reason=''):
     logger.error('The response to CloudFormation was not sent')
 
 
+def loggable_event(event):
+    """The event without its ResponseURL, and without the values of the REDACTED_PARAMETERS it passes on."""
+    loggable = {k: v for k, v in event.items() if k != 'ResponseURL'}
+    for key in ('ResourceProperties', 'OldResourceProperties'):
+        parameters = loggable.get(key, {}).get('Parameters', {})
+        redacted = {name: '<redacted>' for name in REDACTED_PARAMETERS if parameters.get(name)}
+        if redacted:
+            loggable[key] = {**loggable[key], 'Parameters': {**parameters, **redacted}}
+    return loggable
+
+
 def lambda_handler(event, context):
-    logger.info(f'Received event: {json.dumps({k: v for k, v in event.items() if k != "ResponseURL"})}')
+    logger.info(f'Received event: {json.dumps(loggable_event(event))}')
     request_type = event.get('RequestType')
     # A Create that fails has no stack: an ID that isn't a stack ID, so the rollback's Delete deletes nothing.
     physical_id = event.get('PhysicalResourceId') or not_created_id(event)

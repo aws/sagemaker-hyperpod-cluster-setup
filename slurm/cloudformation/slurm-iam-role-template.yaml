@@ -12,11 +12,20 @@ Parameters:
     Type: String
     Default: ''
     Description: ARN of the Secrets Manager secret holding the external accounting database credentials.
+  VpcId:
+    Type: String
+    Default: ''
+    Description: The ID of the VPC the cluster uses. Limits network interface detach to this VPC. (optional)
 Conditions:
   HasAccountingDatabase:
     Fn::Not:
       - Fn::Equals:
           - Ref: AccountingDatabaseSecretArn
+          - ''
+  HasVpcId:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: VpcId
           - ''
 Resources:
   AmazonSagemakerClusterExecutionRole:
@@ -56,8 +65,30 @@ Resources:
                   - ec2:DescribeSubnets
                   - ec2:DescribeSecurityGroups
                   - ec2:CreateTags
-                  - ec2:DetachNetworkInterface
                 Resource: '*'
+              - Sid: DetachNetworkInterfaceFromHyperPodInstance
+                Effect: Allow
+                Action:
+                  - ec2:DetachNetworkInterface
+                Resource: arn:aws:ec2:*:*:instance/*
+              - Fn::If:
+                  - HasVpcId
+                  - Sid: DetachNetworkInterfaceInClusterVpc
+                    Effect: Allow
+                    Action:
+                      - ec2:DetachNetworkInterface
+                    Resource:
+                      Fn::Sub: arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                    Condition:
+                      ArnEquals:
+                        ec2:Vpc:
+                          Fn::Sub: arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${VpcId}
+                  - Sid: DetachNetworkInterfaceInClusterVpc
+                    Effect: Allow
+                    Action:
+                      - ec2:DetachNetworkInterface
+                    Resource:
+                      Fn::Sub: arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
               - Sid: FsxDescribeForEfa
                 Effect: Allow
                 Action:

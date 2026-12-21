@@ -240,9 +240,6 @@ Resources:
               - Effect: Allow
                 Action:
                   - eks:CreateAccessEntry
-                  - eks:DescribeAccessEntry
-                  - eks:ListAccessEntries
-                  - eks:DeleteAccessEntry
                 Resource:
                   - Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EKSClusterName}
                   - Fn::If:
@@ -300,6 +297,19 @@ Resources:
                       - Fn::Sub: >-
                           arn:aws:eks:${AWS::Region}:${AWS::AccountId}:access-entry/${EKSClusterName}/role/${AWS::AccountId}/${DomainUserProfileRole}/*
                       - Ref: AWS::NoValue
+              - Effect: Allow
+                Action:
+                  - eks:ListAccessEntries
+                Resource:
+                  Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/${EKSClusterName}
+              - Effect: Allow
+                Action:
+                  - eks:DescribeAccessEntry
+                  - eks:UpdateAccessEntry
+                  - eks:DeleteAccessEntry
+                  - eks:ListAssociatedAccessPolicies
+                Resource:
+                  Fn::Sub: arn:aws:eks:${AWS::Region}:${AWS::AccountId}:access-entry/${EKSClusterName}/*
           PolicyName:
             Fn::Sub: ${ResourceNamePrefix}-DataScientistSetup-EKSAccessEntryAccess
         - PolicyDocument:
@@ -310,7 +320,6 @@ Resources:
                   - iam:GetRole
                   - iam:PutRolePolicy
                   - iam:DeleteRolePolicy
-                  - iam:ListRolePolicies
                 Resource:
                   - Fn::If:
                       - Role1ProvidedCondition
@@ -511,6 +520,7 @@ Resources:
       Handler: lambda_function.lambda_handler
       Layers:
         - Ref: DataScientistSetupCustomResourceLayer
+      MemorySize: 512
       Role:
         Fn::GetAtt:
           - DataScientistSetupCustomResourceRole
@@ -528,6 +538,50 @@ Resources:
         Fn::GetAtt:
           - DataScientistSetupCustomResourceFunction
           - Arn
+      DataScientistRole1:
+        Ref: DataScientistRole1
+      DataScientistRole1Namespaces:
+        Ref: DataScientistRole1Namespaces
+      DataScientistRole2:
+        Ref: DataScientistRole2
+      DataScientistRole2Namespaces:
+        Ref: DataScientistRole2Namespaces
+      DataScientistRole3:
+        Ref: DataScientistRole3
+      DataScientistRole3Namespaces:
+        Ref: DataScientistRole3Namespaces
+      DataScientistRole4:
+        Ref: DataScientistRole4
+      DataScientistRole4Namespaces:
+        Ref: DataScientistRole4Namespaces
+      DataScientistRole5:
+        Ref: DataScientistRole5
+      DataScientistRole5Namespaces:
+        Ref: DataScientistRole5Namespaces
+      DataScientistRole6:
+        Ref: DataScientistRole6
+      DataScientistRole6Namespaces:
+        Ref: DataScientistRole6Namespaces
+      DataScientistRole7:
+        Ref: DataScientistRole7
+      DataScientistRole7Namespaces:
+        Ref: DataScientistRole7Namespaces
+      DataScientistRole8:
+        Ref: DataScientistRole8
+      DataScientistRole8Namespaces:
+        Ref: DataScientistRole8Namespaces
+      DataScientistRole9:
+        Ref: DataScientistRole9
+      DataScientistRole9Namespaces:
+        Ref: DataScientistRole9Namespaces
+      DataScientistRole10:
+        Ref: DataScientistRole10
+      DataScientistRole10Namespaces:
+        Ref: DataScientistRole10Namespaces
+      DomainUserProfileRole:
+        Ref: DomainUserProfileRole
+      DomainUserProfileRoleNamespaces:
+        Ref: DomainUserProfileRoleNamespaces
     Metadata:
       aws:cdk:path: DataScientistSetupCfnTemplate/DataScientistSetupCustomResource
 Outputs:

@@ -321,6 +321,22 @@ Resources:
     Metadata:
       aws:cdk:path: HyperPodClusterCfnTemplate/ClusterRole
     Condition: CreateClusterRoleCondition
+  ClusterTemplateBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+    Metadata:
+      aws:cdk:path: HyperPodClusterCfnTemplate/ClusterTemplateBucket
   HyperPodClusterCustomResourceRole:
     Type: AWS::IAM::Role
     Properties:
@@ -404,6 +420,25 @@ Resources:
                           Ref: S3BucketName
               - Effect: Allow
                 Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
+                Resource:
+                  - Fn::Join:
+                      - ''
+                      - - Fn::GetAtt:
+                            - ClusterTemplateBucket
+                            - Arn
+                        - /*
+              - Effect: Allow
+                Action:
+                  - s3:ListBucketVersions
+                Resource:
+                  - Fn::GetAtt:
+                      - ClusterTemplateBucket
+                      - Arn
+              - Effect: Allow
+                Action:
                   - ec2:DescribeSecurityGroups
                   - ec2:DescribeSubnets
                   - ec2:DescribeVpcs
@@ -437,6 +472,8 @@ Resources:
             Fn::Sub: arn:aws:iam::${AWS::AccountId}:role/${SageMakerIAMRoleName}
           S3_BUCKET_NAME:
             Ref: S3BucketName
+          CLUSTER_TEMPLATE_BUCKET_NAME:
+            Ref: ClusterTemplateBucket
           ON_CREATE_PATH:
             Ref: OnCreatePath
           CLUSTER_TAGS:
