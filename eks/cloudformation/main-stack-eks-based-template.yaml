@@ -608,7 +608,9 @@ Parameters:
   HyperPodClusterName:
     Type: String
     Default: hp-cluster
-    Description: Name of SageMaker HyperPod Cluster.
+    Description: >-
+      Name of SageMaker HyperPod Cluster. When using an existing cluster, enter its exact name: observability log
+      delivery is scoped to this cluster's log group.
   NodeRecovery:
     Type: String
     Default: Automatic
@@ -2649,7 +2651,14 @@ Resources:
                 Action:
                   - aps:TagResource
                 Resource:
-                  Fn::Sub: arn:${AWS::Partition}:aps:${AWS::Region}:${AWS::AccountId}:/workspaces
+                  - Fn::Sub: arn:${AWS::Partition}:aps:${AWS::Region}:${AWS::AccountId}:/workspaces
+                  - Fn::Sub: arn:${AWS::Partition}:aps:${AWS::Region}:${AWS::AccountId}:workspace/*
+              - Effect: Allow
+                Action:
+                  - eks:TagResource
+                Resource:
+                  Fn::Sub: >-
+                    arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:addon/*/amazon-sagemaker-hyperpod-observability/*
               - Effect: Allow
                 Action:
                   - s3:GetObject
@@ -2668,6 +2677,8 @@ Resources:
                   - iam:GetRolePolicy
                   - iam:DeleteRole
                   - iam:CreateRole
+                  - iam:TagRole
+                  - iam:UntagRole
                 Resource:
                   - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ResourceNamePrefix}*
                   - Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/service-role/${ResourceNamePrefix}*

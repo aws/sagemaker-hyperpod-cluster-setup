@@ -43,6 +43,28 @@ def one_of(values):
     values = list(values)
     return ' or '.join(values) if len(values) < 3 else f"{', '.join(values[:-1])}, or {values[-1]}"
 
+# Amazon Managed Grafana allows at most 50 tags per workspace.
+MAX_WORKSPACE_TAGS = 50
+
+
+def stack_tags(event):
+    """User tags on the stack that owns this custom resource, as a dict.
+
+    The workspace is created by this Lambda, not by CloudFormation, so the stack's tags do not reach it on
+    their own. Reserved aws:-prefixed keys are dropped because CreateWorkspace rejects them. Returns {} when
+    the stack cannot be read: a missing tag must not fail the workspace create, so it is logged at error level.
+    """
+    stack_id = (event or {}).get('StackId')
+    if not stack_id:
+        return {}
+    try:
+        stacks = boto3.client('cloudformation').describe_stacks(StackName=stack_id)['Stacks']
+    except Exception as e:
+        print(f"ERROR: could not read tags of stack {stack_id}; creating the workspace without them: {e}")
+        return {}
+    tags = stacks[0].get('Tags', []) if stacks else []
+    return {t['Key']: t['Value'] for t in tags if not t['Key'].startswith('aws:')}
+
 
 def failure_reason(request_type, error, context):
     """The error itself, so the stack event says why (for example the account's workspace quota), and the log stream."""
@@ -66,7 +88,7 @@ def lambda_handler(event, context):
  
         physical_id = event.get('PhysicalResourceId')
         if request_type == 'Create':
-            response_data = on_create(event.get('ResourceProperties', {}).get('WorkspaceUsers', ''))
+            response_data = on_create(event.get('ResourceProperties', {}).get('WorkspaceUsers', ''), event)
             physical_id = response_data['WorkspaceId']
         elif request_type == 'Update':
             response_data = on_update(physical_id or '', event.get('StackId', ''))
@@ -98,9 +120,9 @@ def lambda_handler(event, context):
         )
  
  
-def on_create(workspace_users=''):
+def on_create(workspace_users='', event=None):
     """
-    Handle Create request to create a new HyperPod cluster
+    Handle Create request to create a new Grafana workspace, tagged with the owning stack's tags
     """
     try:
         response_data = {
@@ -121,6 +143,11 @@ def on_create(workspace_users=''):
         stack_tag = os.environ.get('OBSERVABILITY_STACK_TAG')
         if stack_tag:
             tags['hyperpod-observability-stack'] = stack_tag
+        # The customer's stack tags (for example, ones a tag SCP requires). The keys above win, since the
+        # setup stack's cleanup and the IAM conditions depend on them.
+        for key, value in stack_tags(event).items():
+            if key not in tags and len(tags) < MAX_WORKSPACE_TAGS:
+                tags[key] = value
         create_args = {
             'accountAccessType': account_access_type,
             'authenticationProviders': authentication_providers,

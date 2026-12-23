@@ -14,6 +14,7 @@ Metadata:
           - EKSClusterName
           - HyperPodClusterName
           - DeleteFileSystemWithCluster
+          - HyperPodClusterArn
       - Label:
           default: Networking
         Parameters:
@@ -54,6 +55,8 @@ Metadata:
         default: HyperPod Cluster Name
       DeleteFileSystemWithCluster:
         default: Delete File System With Cluster
+      HyperPodClusterArn:
+        default: HyperPod Cluster ARN
       FsxFileSystemId:
         default: Existing FSx File System ID
       InstallFsxCsiDriver:
@@ -92,8 +95,16 @@ Parameters:
       - 'true'
       - 'false'
     Description: >-
-      Whether to delete this stack, and the file system it created, when the HyperPod cluster is deleted. An existing
-      file system attached with FsxFileSystemId is never deleted.
+      Whether to delete this stack, and the file system it created, when the HyperPod cluster is deleted. Needs
+      HyperPodClusterArn. An existing file system attached with FsxFileSystemId is never deleted.
+  HyperPodClusterArn:
+    Type: String
+    Default: ''
+    AllowedPattern: ^$|^arn:aws[a-z-]*:sagemaker:[a-z0-9-]+:[0-9]{12}:cluster/[a-z0-9]+$
+    ConstraintDescription: must be empty or the ARN of a SageMaker HyperPod cluster
+    Description: >-
+      ARN of the SageMaker HyperPod cluster. Required when DeleteFileSystemWithCluster is true: the stack deletes itself
+      when this cluster is deleted.
   PrivateSubnetIds:
     Type: String
     Description: Comma-separated private subnet IDs of the HyperPod cluster.
@@ -177,6 +188,19 @@ Parameters:
       Optional label sent unchanged as deployment_id in every metrics message, to tell deployments apart (e.g. a test
       run ID). Do not put sensitive data here.
     MaxLength: 128
+Rules:
+  DeleteFileSystemWithClusterNeedsClusterArn:
+    RuleCondition:
+      Fn::Equals:
+        - Ref: DeleteFileSystemWithCluster
+        - 'true'
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: HyperPodClusterArn
+                - ''
+        AssertDescription: DeleteFileSystemWithCluster true needs HyperPodClusterArn.
 Conditions:
   CustomBucketCondition:
     Fn::Not:
@@ -198,6 +222,10 @@ Conditions:
           - Fn::Equals:
               - Ref: FsxAvailabilityZoneId
               - ''
+  DeleteFileSystemWithClusterCondition:
+    Fn::Equals:
+      - Ref: DeleteFileSystemWithCluster
+      - 'true'
 Resources:
   FsxFilesystemStack:
     Type: AWS::CloudFormation::Stack
@@ -246,7 +274,13 @@ Resources:
         EfaEnabled:
           Ref: EfaEnabled
     DependsOn:
+      - FsxStorageDeleteClusterEventPermission
+      - FsxStorageDeleteClusterEventRule
+      - FsxStorageDeletePermission
       - FsxStorageDeleteRole
+      - FsxStorageDeleteRule
+      - FsxStorageDeleteStackStatusPermission
+      - FsxStorageDeleteStackStatusRule
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxFilesystemStack
@@ -311,7 +345,13 @@ Resources:
         InstallFsxCsiDriver:
           Ref: InstallFsxCsiDriver
     DependsOn:
+      - FsxStorageDeleteClusterEventPermission
+      - FsxStorageDeleteClusterEventRule
+      - FsxStorageDeletePermission
       - FsxStorageDeleteRole
+      - FsxStorageDeleteRule
+      - FsxStorageDeleteStackStatusPermission
+      - FsxStorageDeleteStackStatusRule
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxK8sIntegrationStack
@@ -347,10 +387,16 @@ Resources:
           PolicyDocument:
             Version: 2012-10-17
             Statement:
+              - Sid: DescribeCluster
+                Effect: Allow
+                Action: sagemaker:DescribeCluster
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:cluster/*
               - Sid: OwnStack
                 Effect: Allow
                 Action:
                   - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
                   - cloudformation:DeleteStack
                 Resource:
                   Ref: AWS::StackId
@@ -478,7 +524,7 @@ Resources:
                                     - Fn::Split:
                                         - /
                                         - Ref: AWS::StackId
-              - Sid: OwnRule
+              - Sid: OwnRules
                 Effect: Allow
                 Action:
                   - events:DescribeRule
@@ -486,20 +532,48 @@ Resources:
                   - events:RemoveTargets
                   - events:DeleteRule
                 Resource:
-                  Fn::Sub:
-                    - arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-FsxDelete
-                    - Prefix:
-                        Fn::If:
-                          - HasResourceNamePrefixCondition
-                          - Ref: ResourceNamePrefix
-                          - Fn::Join:
-                              - ''
-                              - - hp-storage-
-                                - Fn::Select:
-                                    - 2
-                                    - Fn::Split:
-                                        - /
-                                        - Ref: AWS::StackId
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-FsxDelete
+                      - Prefix:
+                          Fn::If:
+                            - HasResourceNamePrefixCondition
+                            - Ref: ResourceNamePrefix
+                            - Fn::Join:
+                                - ''
+                                - - hp-storage-
+                                  - Fn::Select:
+                                      - 2
+                                      - Fn::Split:
+                                          - /
+                                          - Ref: AWS::StackId
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-FsxDelEvt
+                      - Prefix:
+                          Fn::If:
+                            - HasResourceNamePrefixCondition
+                            - Ref: ResourceNamePrefix
+                            - Fn::Join:
+                                - ''
+                                - - hp-storage-
+                                  - Fn::Select:
+                                      - 2
+                                      - Fn::Split:
+                                          - /
+                                          - Ref: AWS::StackId
+                  - Fn::Sub:
+                      - arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-FsxDelStk
+                      - Prefix:
+                          Fn::If:
+                            - HasResourceNamePrefixCondition
+                            - Ref: ResourceNamePrefix
+                            - Fn::Join:
+                                - ''
+                                - - hp-storage-
+                                  - Fn::Select:
+                                      - 2
+                                      - Fn::Split:
+                                          - /
+                                          - Ref: AWS::StackId
               - Sid: Roles
                 Effect: Allow
                 Action:
@@ -560,7 +634,7 @@ Resources:
           - FsxStorageDeleteRole
           - Arn
       Runtime: python3.12
-      Timeout: 60
+      Timeout: 120
       MemorySize: 128
       Code:
         S3Bucket:
@@ -574,10 +648,6 @@ Resources:
         Variables:
           STACK_ID:
             Ref: AWS::StackId
-          HYPERPOD_CLUSTER_NAME:
-            Ref: HyperPodClusterName
-          DELETE_FILE_SYSTEM_WITH_CLUSTER:
-            Ref: DeleteFileSystemWithCluster
     DependsOn:
       - StackTelemetry
     Metadata:
@@ -602,9 +672,13 @@ Resources:
                               - Ref: AWS::StackId
       Description:
         Fn::Sub: >-
-          Deletes storage stack ${AWS::StackName} when HyperPod cluster ${HyperPodClusterName} is deleted, if
+          Deletes storage stack ${AWS::StackName} when HyperPod cluster ${HyperPodClusterName} is deleted, while
           DeleteFileSystemWithCluster is true
-      State: ENABLED
+      State:
+        Fn::If:
+          - DeleteFileSystemWithClusterCondition
+          - ENABLED
+          - DISABLED
       EventPattern:
         source:
           - aws.sagemaker
@@ -625,6 +699,99 @@ Resources:
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteRule
+  FsxStorageDeleteClusterEventRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name:
+        Fn::Sub:
+          - ${Prefix}-FsxDelEvt
+          - Prefix:
+              Fn::If:
+                - HasResourceNamePrefixCondition
+                - Ref: ResourceNamePrefix
+                - Fn::Join:
+                    - ''
+                    - - hp-storage-
+                      - Fn::Select:
+                          - 2
+                          - Fn::Split:
+                              - /
+                              - Ref: AWS::StackId
+      Description:
+        Fn::Sub: >-
+          Deletes storage stack ${AWS::StackName} when continuous provisioning HyperPod cluster ${HyperPodClusterName}
+          is deleted, while DeleteFileSystemWithCluster is true
+      State:
+        Fn::If:
+          - DeleteFileSystemWithClusterCondition
+          - ENABLED
+          - DISABLED
+      EventPattern:
+        source:
+          - aws.sagemaker
+        detail-type:
+          - SageMaker HyperPod Cluster Event
+        detail:
+          EventDetails:
+            ClusterName:
+              - Ref: HyperPodClusterName
+            ResourceType:
+              - Cluster
+      Targets:
+        - Id: FsxStorageDeleteFunction
+          Arn:
+            Fn::GetAtt:
+              - FsxStorageDeleteFunction
+              - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteClusterEventRule
+  FsxStorageDeleteStackStatusRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name:
+        Fn::Sub:
+          - ${Prefix}-FsxDelStk
+          - Prefix:
+              Fn::If:
+                - HasResourceNamePrefixCondition
+                - Ref: ResourceNamePrefix
+                - Fn::Join:
+                    - ''
+                    - - hp-storage-
+                      - Fn::Select:
+                          - 2
+                          - Fn::Split:
+                              - /
+                              - Ref: AWS::StackId
+      Description:
+        Fn::Sub: >-
+          Checks storage stack ${AWS::StackName} after an update and retries its delete after a failure, while
+          DeleteFileSystemWithCluster is true
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.cloudformation
+        detail-type:
+          - CloudFormation Stack Status Change
+        detail:
+          stack-id:
+            - Ref: AWS::StackId
+          status-details:
+            status:
+              - UPDATE_COMPLETE
+              - DELETE_FAILED
+      Targets:
+        - Id: FsxStorageDeleteFunction
+          Arn:
+            Fn::GetAtt:
+              - FsxStorageDeleteFunction
+              - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteStackStatusRule
   FsxStorageDeletePermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -640,6 +807,36 @@ Resources:
       - StackTelemetry
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeletePermission
+  FsxStorageDeleteClusterEventPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: FsxStorageDeleteFunction
+      Principal: events.amazonaws.com
+      SourceArn:
+        Fn::GetAtt:
+          - FsxStorageDeleteClusterEventRule
+          - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteClusterEventPermission
+  FsxStorageDeleteStackStatusPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Ref: FsxStorageDeleteFunction
+      Principal: events.amazonaws.com
+      SourceArn:
+        Fn::GetAtt:
+          - FsxStorageDeleteStackStatusRule
+          - Arn
+    DependsOn:
+      - StackTelemetry
+    Metadata:
+      aws:cdk:path: FsxStorageAddonCfnTemplate/FsxStorageDeleteStackStatusPermission
   StackTelemetryRole:
     Type: AWS::IAM::Role
     Properties:
@@ -737,7 +934,11 @@ Resources:
         - Ref: FsxStorageDeleteRole
         - Ref: FsxStorageDeleteFunction
         - Ref: FsxStorageDeleteRule
+        - Ref: FsxStorageDeleteClusterEventRule
+        - Ref: FsxStorageDeleteStackStatusRule
         - Ref: FsxStorageDeletePermission
+        - Ref: FsxStorageDeleteClusterEventPermission
+        - Ref: FsxStorageDeleteStackStatusPermission
     Metadata:
       aws:cdk:path: FsxStorageAddonCfnTemplate/StackTelemetryEnd
 Outputs:

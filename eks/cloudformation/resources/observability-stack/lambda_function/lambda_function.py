@@ -124,6 +124,41 @@ def optional_parameters(cfn, template_url, props, event=None):
               f"as in the deployed stack.")
     return [{'ParameterKey': key, 'ParameterValue': props[key]} for key in keys if key in declared]
 
+def parent_stack_tags(cfn, event):
+    """The parent (main) stack's tags, to propagate to the observability child stack, or
+    None if they can't be determined.
+
+    The child stack is created by this SDK call rather than as a nested
+    AWS::CloudFormation::Stack, so CloudFormation does not propagate the parent's
+    stack-level tags automatically -- its resources (Lambdas, Grafana/Prometheus
+    workspaces, roles, VPC endpoints, the EKS add-on) would otherwise be untagged
+    even when the parent stack is tagged, breaking tag-enforcement SCPs and cost
+    allocation (P591382675). event['StackId'] is the parent stack that holds this
+    custom resource (the same id reject_untrusted_invocation checks).
+
+    Returns the tag list (possibly []) when the parent stack was read, or None when it
+    could not be (no StackId, or describe_stacks failed). The None case is distinct from
+    an empty list on purpose: on update, Tags=[] tells CloudFormation to remove every
+    stack-level tag, so the caller must omit the kwarg rather than strip tags on a
+    transient read failure. The failure is logged at error level so a dropped-tags
+    regression is detectable from the log group (e.g. a metric filter on 'ERROR
+    parent stack tags') rather than silent.
+
+    Tag keys with the reserved 'aws:' prefix are dropped: a parent stack launched through
+    Service Catalog carries aws:servicecatalog:* stack tags, and CreateStack/UpdateStack
+    reject tag keys with the aws: prefix, so copying them would fail the child stack.
+    """
+    stack_id = event.get('StackId')
+    if not stack_id:
+        return None
+    try:
+        tags = cfn.describe_stacks(StackName=stack_id)['Stacks'][0].get('Tags', [])
+        return [t for t in tags if not t['Key'].startswith('aws:')]
+    except Exception as e:
+        print(f"ERROR could not read parent stack tags for {stack_id}; child stack tags "
+              f"left unchanged on update / untagged on create: {str(e)}")
+        return None
+
 def on_create(event):
     """
     Handle Create request to create a new HyperPod cluster
@@ -267,6 +302,9 @@ def on_create(event):
                 },
             ] + optional_parameters(cfn, template_url, props),
             Capabilities=['CAPABILITY_IAM', 'CAPABILITY_NAMED_IAM', 'CAPABILITY_AUTO_EXPAND'],
+            # Create: a brand new stack, so an empty list (parent has no tags, or the read
+            # failed and parent_stack_tags returned None) is harmless -- nothing to strip.
+            Tags=parent_stack_tags(cfn, event) or [],
         )
         print(f"Stack creation initiated: {response['StackId']}")
         response_data['StackId'] = response['StackId']
@@ -294,6 +332,10 @@ def on_update(event):
         subnet_string = props.get('PrivateSubnetIds')
 
         cfn = boto3.client('cloudformation')
+        # Update: Tags=[] would tell CloudFormation to remove every stack-level tag, so when
+        # the parent tags can't be read (None) the Tags kwarg is omitted below and the child
+        # stack keeps its current tags, rather than being stripped on a transient read failure.
+        update_tags = parent_stack_tags(cfn, event)
         print(f"Updating Cloudformation Stack: {stack_name}")
         response = cfn.update_stack(
             StackName=stack_name,
@@ -417,6 +459,7 @@ def on_update(event):
                 },
             ] + optional_parameters(cfn, template_url, props, event),
             Capabilities=['CAPABILITY_IAM', 'CAPABILITY_NAMED_IAM', 'CAPABILITY_AUTO_EXPAND'],
+            **({'Tags': update_tags} if update_tags is not None else {}),
         )
         print(f"Stack creation initiated: {response['StackId']}")
         response_data['StackId'] = response['StackId']

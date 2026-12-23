@@ -14,8 +14,8 @@ Parameters:
     Type: String
     Default: ''
     Description: >-
-      The name of the HyperPod cluster. Scopes the alert rules when metrics go to CloudWatch, which skips them without
-      it.
+      The name of the HyperPod cluster. Must match the cluster: the collector can write logs only to this cluster's log
+      group, and it scopes the alert rules when metrics go to CloudWatch, which skips them without it.
   CustomResourceS3Bucket:
     Type: String
     Default: aws-sagemaker-hyperpod-cluster-setup-us-east-2-prod
@@ -466,8 +466,10 @@ Resources:
                   - logs:StopQuery
                   - logs:GetQueryResults
                 Resource:
-                  - Fn::Sub: arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/*
-                  - Fn::Sub: arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/*:log-stream:*
+                  - Fn::Sub: >-
+                      arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/${HyperPodClusterName}/*
+                  - Fn::Sub: >-
+                      arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/${HyperPodClusterName}/*:log-stream:*
               - Sid: CloudwatchProfilesAccess
                 Effect: Allow
                 Action: cloudwatch:PutProfileRecords
@@ -528,8 +530,10 @@ Resources:
               - logs:StopQuery
               - logs:GetQueryResults
             Resource:
-              - Fn::Sub: arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/*
-              - Fn::Sub: arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/*:log-stream:*
+              - Fn::Sub: >-
+                  arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/${HyperPodClusterName}/*
+              - Fn::Sub: >-
+                  arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/Clusters/${HyperPodClusterName}/*:log-stream:*
       PolicyName:
         Fn::Sub: ${ResourceNamePrefix}-observability-policy
       Roles:
@@ -957,6 +961,22 @@ Resources:
                     - Ref: GrafanaRole
           PolicyName:
             Fn::Sub: ${ResourceNamePrefix}-AMGIAM
+        - PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action: grafana:TagResource
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:grafana:${AWS::Region}:${AWS::AccountId}:/workspaces
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/SageMaker: 'true'
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource:
+                  Fn::Sub: ${AWS::StackId}
+          PolicyName:
+            Fn::Sub: ${ResourceNamePrefix}-AMGWSTAG
         - PolicyDocument:
             Version: 2012-10-17
             Statement:

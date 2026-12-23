@@ -535,14 +535,14 @@ Resources:
                 Resource:
                   Fn::Sub: arn:${AWS::Partition}:grafana:${AWS::Region}:${AWS::AccountId}:/workspaces
                 Condition:
-                  ForAllValues:StringEquals:
-                    aws:TagKeys:
-                      - SageMaker
-                      - hyperpod-observability-stack
                   StringEquals:
                     aws:RequestTag/SageMaker: 'true'
                     aws:RequestTag/hyperpod-observability-stack:
                       Fn::Sub: ${AWS::StackName}
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource:
+                  Fn::Sub: ${AWS::StackId}
           PolicyName:
             Fn::Sub: ${ResourceNamePrefix}-AMGWSTAG
         - PolicyDocument:
