@@ -102,8 +102,6 @@ Resources:
                 Action:
                   - s3:ListBucket
                   - s3:GetObject
-                  - s3:PutObject
-                  - s3:DeleteObject
                 Resource:
                   - Fn::Sub: arn:aws:s3:::${S3BucketName}
                   - Fn::Sub: arn:aws:s3:::${S3BucketName}/*
